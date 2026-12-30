@@ -1,0 +1,689 @@
+mod trust;
+use base64::Engine;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{
+    env, fs,
+    io::{BufRead, BufReader, Write},
+    os::windows::{io::AsRawHandle, process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::ipc::Channel;
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, HANDLE},
+    System::JobObjects::*,
+};
+
+const GUIDANCE:&str="Pırıltı adlı küçük bir soru-cevap penceresindesin. Yalnızca metinle cevapla. Araç, komut, dosya, tarayıcı veya eklenti kullanma. Kullanıcı başka bir dil istemedikçe sorunun dilinde yaz. Selamlama veya süreç anlatımı eklemeden doğrudan ve öz yanıtla.\n\n";
+fn home() -> PathBuf {
+    PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
+}
+const MISSING: &str = "Komut satırı aracı bulunamadı.";
+const BLOCKED: &str = "İmza veya yayıncı doğrulanamadı. Resmî sürümü kur.";
+fn find(name: &str) -> Result<trust::Verified, &'static str> {
+    let mut error = MISSING;
+    let exe = match name {
+        "codex" => "codex.exe",
+        "agy" => "agy.exe",
+        "claude" => "claude.exe",
+        _ => return Err(MISSING),
+    };
+    let mut dirs: Vec<PathBuf> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .filter(|p| p.is_absolute())
+        .collect();
+    dirs.extend([
+        home().join(".local/bin"),
+        home().join("AppData/Local/agy/bin"),
+        home().join("AppData/Roaming/npm"),
+    ]);
+    for dir in dirs {
+        let path = dir.join(exe);
+        if path.is_file() {
+            if let Some(cli) = trust::verify(name, &path) {
+                return Ok(cli);
+            }
+            error = BLOCKED;
+        }
+        if name == "codex" {
+            for sub in ["bin", "codex"] {
+                let p=dir.join("node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc").join(sub).join(exe);
+                if p.is_file() {
+                    if let Some(cli) = trust::verify(name, &p) {
+                        return Ok(cli);
+                    }
+                    error = BLOCKED;
+                }
+            }
+        }
+        if name == "claude" {
+            let p=dir.join("node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-win32-x64/claude.exe");
+            if p.is_file() {
+                if let Some(cli) = trust::verify(name, &p) {
+                    return Ok(cli);
+                }
+                error = BLOCKED;
+            }
+        }
+    }
+    Err(error)
+}
+fn hidden(path: &Path) -> Command {
+    let mut c = Command::new(path);
+    c.creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    c
+}
+#[tauri::command]
+pub async fn installed() -> Result<Inventory, String> {
+    tauri::async_runtime::spawn_blocking(inventory)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, Default)]
+pub struct Inventory {
+    ready: Vec<&'static str>,
+    blocked: Vec<&'static str>,
+}
+
+fn inventory() -> Inventory {
+    let mut result = Inventory::default();
+    for name in ["codex", "agy", "claude"] {
+        match find(name) {
+            Ok(_) => result.ready.push(name),
+            Err(BLOCKED) => result.blocked.push(name),
+            _ => {}
+        }
+    }
+    result
+}
+#[derive(Serialize)]
+pub struct Model {
+    id: String,
+    label: String,
+    levels: Vec<String>,
+    default_effort: Option<String>,
+}
+fn valid(s: &str) -> bool {
+    s.len() <= 140
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|x| x.is_ascii_alphanumeric() || "._:/-".contains(x))
+}
+#[tauri::command]
+pub async fn models(provider: String) -> Vec<Model> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut list = vec![];
+        if provider == "codex" {
+            let folder = env::var_os("CODEX_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home().join(".codex"));
+            if let Some(v) = fs::read(folder.join("models_cache.json"))
+                .ok()
+                .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+            {
+                for m in v["models"].as_array().into_iter().flatten() {
+                    if m["visibility"] == "list" {
+                        if let Some(id) = m["slug"].as_str().filter(|s| valid(s)) {
+                            list.push(Model {
+                                id: id.into(),
+                                label: m["display_name"].as_str().unwrap_or(id).into(),
+                                default_effort: m["default_reasoning_level"]
+                                    .as_str()
+                                    .map(str::to_owned),
+                                levels: m["supported_reasoning_levels"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|entry| entry["effort"].as_str())
+                                    .map(str::to_owned)
+                                    .collect(),
+                            });
+                        }
+                    }
+                }
+            }
+        } else if provider == "agy" {
+            if let Some(mut child) = find("agy")
+                .ok()
+                .and_then(|p| hidden(&p.path).arg("models").spawn().ok())
+            {
+                let now = Instant::now();
+                while matches!(child.try_wait(), Ok(None)) {
+                    if now.elapsed().as_secs() > 12 {
+                        let _ = child.kill();
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(80));
+                }
+                if let Ok(out) = child.wait_with_output() {
+                    for line in String::from_utf8_lossy(&out.stdout).lines() {
+                        if let Some((id, label)) = line.split_once('\t') {
+                            if valid(id) {
+                                list.push(Model {
+                                    id: id.into(),
+                                    label: label.trim().into(),
+                                    levels: vec![],
+                                    default_effort: None,
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        } else if provider == "claude" {
+            for id in ["sonnet", "opus", "haiku"] {
+                list.push(Model {
+                    id: id.into(),
+                    label: format!("Claude {}{}", id[..1].to_uppercase(), &id[1..]),
+                    default_effort: env::var("CLAUDE_CODE_EFFORT_LEVEL").ok(),
+                    levels: ["low", "medium", "high", "xhigh", "max"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                })
+            }
+        }
+        list
+    })
+    .await
+    .unwrap_or_default()
+}
+
+// A job keeps cancellation scoped to the process tree we created.
+struct Job(HANDLE);
+impl Job {
+    fn new() -> Result<Self, String> {
+        unsafe {
+            let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if h.is_null() {
+                return Err("İşlem başlatılamadı.".into());
+            }
+            let job = Self(h);
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                h,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as _,
+                std::mem::size_of_val(&limits) as u32,
+            ) == 0
+            {
+                return Err("İşlem sınırları ayarlanamadı.".into());
+            }
+            Ok(job)
+        }
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
+fn reported_default(provider: &str, message: &Value) -> Option<String> {
+    if provider == "codex" {
+        let model = message["result"]["data"]
+            .as_array()?
+            .iter()
+            .find(|m| m["isDefault"] == true)?;
+        return model["displayName"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| model["id"].as_str())
+            .map(str::to_owned);
+    }
+    if message["type"] == "system" && message["subtype"] == "init" {
+        return message["model"].as_str().map(str::to_owned);
+    }
+    let info = &message["response"]["response"];
+    let item = info["models"]
+        .as_array()?
+        .iter()
+        .find(|m| m["value"] == "default" || m["isDefault"] == true)?;
+    for field in ["displayName", "description", "value"] {
+        let Some(text) = item[field].as_str() else {
+            continue;
+        };
+        let words = text
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>();
+        for (i, word) in words.iter().enumerate() {
+            if let Some(name) = ["Opus", "Sonnet", "Haiku", "Fable"]
+                .iter()
+                .find(|name| name.eq_ignore_ascii_case(word))
+            {
+                let version = words
+                    .get(i + 1)
+                    .map(|s| s.trim_end_matches('.'))
+                    .filter(|s| s.parse::<f32>().is_ok());
+                return Some(match version {
+                    Some(v) => format!("Claude {name} {v}"),
+                    None => format!("Claude {name}"),
+                });
+            }
+        }
+    }
+    None
+}
+
+// Request catalog metadata only. No prompt or conversation turn is sent.
+fn read_default(provider: &str) -> Option<String> {
+    if provider == "agy" {
+        let settings = fs::read(home().join(".gemini/antigravity-cli/settings.json")).ok()?;
+        let data: Value = serde_json::from_slice(&settings).ok()?;
+        return data["model"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+    }
+    let dir = tempfile::tempdir().ok()?;
+    let cli = find(provider).ok()?;
+    let mut cmd = hidden(&cli.path);
+    cmd.current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null());
+    let messages = match provider {
+        "codex" => {
+            cmd.args(["app-server", "--disable", "hooks"]);
+            vec![
+                json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"pirilti","title":"Pirilti","version":env!("CARGO_PKG_VERSION")}}}),
+                json!({"method":"initialized"}),
+                json!({"id":2,"method":"model/list","params":{}}),
+            ]
+        }
+        "claude" => {
+            cmd.args([
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--tools",
+                "",
+                "--no-session-persistence",
+                "--strict-mcp-config",
+                "--setting-sources",
+                "",
+            ]);
+            vec![
+                json!({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}),
+            ]
+        }
+        _ => return None,
+    };
+    let job = Job::new().ok()?;
+    let mut child = cmd.spawn().ok()?;
+    if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as _) } == 0 {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let mut input = child.stdin.take()?;
+    let output = child.stdout.take()?;
+    for message in messages {
+        writeln!(input, "{message}").ok()?;
+    }
+    let (tx, rx) = mpsc::channel();
+    let provider = provider.to_owned();
+    thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if let Some(name) = reported_default(&provider, &message) {
+                let _ = tx.send(name);
+                break;
+            }
+            if message["id"] == 2 || message["request_id"] == "models" {
+                break;
+            }
+        }
+    });
+    let name = rx.recv_timeout(Duration::from_secs(8)).ok();
+    drop(input);
+    drop(job);
+    let _ = child.wait();
+    name
+}
+
+#[tauri::command]
+pub async fn default_model(provider: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || read_default(&provider))
+        .await
+        .ok()
+        .flatten()
+}
+
+#[test]
+fn explicit_defaults() {
+    let catalog = json!({"result":{"data":[{"id":"first"},{"id":"second","isDefault":true}]}});
+    assert_eq!(
+        reported_default("codex", &catalog).as_deref(),
+        Some("second")
+    );
+    let claude = json!({"response":{"response":{"models":[{"value":"default","description":"Default (currently Sonnet 4.6)"}]}}});
+    assert_eq!(
+        reported_default("claude", &claude).as_deref(),
+        Some("Claude Sonnet 4.6")
+    );
+    assert!(reported_default("claude", &json!({})).is_none());
+}
+
+#[test]
+#[ignore = "requires installed providers"]
+fn local_defaults() {
+    for p in inventory().ready {
+        println!("{p}: {:?}", read_default(p));
+    }
+}
+
+#[derive(Default)]
+pub struct Active(Mutex<Option<(u32, Arc<AtomicBool>)>>);
+#[tauri::command]
+pub fn cancel(id: u32, state: tauri::State<Active>) {
+    if let Some((current, flag)) = &*state.0.lock().unwrap() {
+        if *current == id {
+            flag.store(true, Ordering::Release)
+        }
+    }
+}
+#[derive(serde::Deserialize)]
+pub struct Request {
+    provider: String,
+    model: String,
+    effort: Option<String>,
+    prompt: String,
+    image: Option<String>,
+    id: u32,
+}
+#[tauri::command]
+pub async fn ask(
+    req: Request,
+    output: Channel<String>,
+    state: tauri::State<'_, Active>,
+) -> Result<String, String> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let id = req.id;
+    if let Some((_, old)) = state.0.lock().unwrap().replace((id, flag.clone())) {
+        old.store(true, Ordering::Release)
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || run(req, flag, output)).await;
+    let mut pending = state.0.lock().unwrap();
+    if pending.as_ref().is_some_and(|r| r.0 == id) {
+        *pending = None
+    }
+    result.map_err(|_| "Yanıt işlemi kesildi.")?
+}
+
+fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
+    let before = answer.len();
+    match v["event"].as_str().or(v["type"].as_str()).unwrap_or("") {
+        "step_update" if v["step_update"]["step_type"] == "agent_response" => {
+            answer.push_str(v["step_update"]["text_delta"].as_str().unwrap_or_default());
+        }
+        "result" => {
+            let r = &v["result"];
+            if r["status"] == "ERROR" || v["is_error"] == true {
+                return Err(r["error"]
+                    .as_str()
+                    .or(r.as_str())
+                    .unwrap_or("Yanıt alınamadı.")
+                    .into());
+            }
+            if let Some(t) = r["response"]
+                .as_str()
+                .or(r.as_str())
+                .filter(|x| !x.trim().is_empty())
+            {
+                *answer = t.to_string();
+                return Ok(true);
+            }
+        }
+        "item.completed"
+            if v["item"]["type"] == "agent_message" && v["item"]["phase"] != "commentary" =>
+        {
+            if let Some(t) = v["item"]["text"].as_str() {
+                *answer = t.into();
+                return Ok(true);
+            }
+        }
+        "turn.failed" => {
+            return Err(v["error"]["message"]
+                .as_str()
+                .unwrap_or("Codex yanıt veremedi.")
+                .into())
+        }
+        "stream_event" if v["event"]["delta"]["type"] == "text_delta" => {
+            answer.push_str(v["event"]["delta"]["text"].as_str().unwrap_or_default())
+        }
+        _ => (),
+    }
+    Ok(answer.len() != before)
+}
+fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<String, String> {
+    let p = req.provider.as_str();
+    if !valid(&req.model) || req.prompt.len() > 100_000 {
+        return Err("Model veya soru geçersiz.".into());
+    }
+    let cli = find(p)?;
+    let dir = tempfile::Builder::new()
+        .prefix("pirilti-")
+        .tempdir()
+        .map_err(|_| "Geçici klasör açılamadı.")?;
+    let mut c = hidden(&cli.path);
+    c.current_dir(dir.path()).stdin(Stdio::piped());
+    let mut input = format!("{}{}", GUIDANCE, req.prompt);
+    match p {
+        "codex" => {
+            c.args([
+                "exec",
+                "--json",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "--ignore-user-config",
+                "--no-read-memories",
+                "--no-subagents",
+                "--web-search",
+                "disabled",
+                "--sandbox",
+                "read-only",
+                "--disable",
+                "shell_tool",
+                "--disable",
+                "unified_exec",
+                "--disable",
+                "hooks",
+                "--disable",
+                "shell_snapshot",
+            ]);
+        }
+        "agy" => {
+            c.args([
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--disable-slash-commands",
+                "--settings",
+                r#"{"toolPermission":"strict","allowNonWorkspaceAccess":false}"#,
+            ]);
+            input = json!({"event":"user","message":{"content":[{"type":"text","text":input}]}})
+                .to_string();
+        }
+        "claude" => {
+            c.args([
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--tools",
+                "",
+                "--no-session-persistence",
+                "--strict-mcp-config",
+                "--disable-slash-commands",
+                "--setting-sources",
+                "",
+            ]);
+        }
+        _ => return Err("Desteklenmeyen sağlayıcı.".into()),
+    }
+    if let Some(level) = req.effort.as_deref().filter(|s| !s.is_empty()) {
+        if !matches!(p, "claude" | "codex")
+            || !matches!(
+                level,
+                "none"
+                    | "minimal"
+                    | "low"
+                    | "medium"
+                    | "high"
+                    | "xhigh"
+                    | "max"
+                    | "ultra"
+                    | "persistent"
+            )
+        {
+            return Err("Geçersiz düşünme düzeyi.".into());
+        }
+        c.arg("--effort").arg(level);
+    }
+    if !req.model.is_empty() {
+        c.arg("--model").arg(req.model);
+    }
+    if let Some(img) = req.image {
+        if p != "codex" || img.len() > 12_000_000 {
+            return Err("Görsel yalnızca Codex ile gönderilebilir (en fazla 8 MB).".into());
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(img)
+            .map_err(|_| "Görsel geçersiz.")?;
+        let ext = if bytes.starts_with(b"\x89PNG") {
+            "png"
+        } else if bytes.starts_with(b"\xff\xd8") {
+            "jpg"
+        } else {
+            return Err("PNG veya JPG seç.".into());
+        };
+        let file = dir.path().join(format!("image.{ext}"));
+        fs::write(&file, bytes).map_err(|_| "Görsel hazırlanamadı.")?;
+        c.arg("--image").arg(file);
+    }
+    if p == "codex" {
+        c.arg("-");
+    }
+    let job = Job::new()?;
+    let mut child = c.spawn().map_err(|e| format!("Araç başlatılamadı. {e}"))?;
+    if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as _) } == 0 {
+        let _ = child.kill();
+        return Err("İşlem grubuna bağlanılamadı.".into());
+    }
+    let mut stdin = child.stdin.take().unwrap();
+    thread::spawn(move || {
+        let _ = writeln!(stdin, "{input}");
+    });
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let err = thread::spawn(move || {
+        BufReader::new(stderr)
+            .lines()
+            .map_while(Result::ok)
+            .filter(|s| !s.trim().is_empty() && !s.contains(" WARN "))
+            .take(1000)
+            .collect::<Vec<_>>()
+    });
+    let now = Instant::now();
+    let mut answer = String::new();
+    let mut last_send = Instant::now() - Duration::from_secs(1);
+    let mut failure = None;
+    loop {
+        if flag.load(Ordering::Acquire) {
+            return Err("İptal edildi.".into());
+        }
+        if now.elapsed().as_secs() >= 180 {
+            return Err("Yanıt süresi doldu. Tekrar dene.".into());
+        }
+        match rx.recv_timeout(Duration::from_millis(60)) {
+            Ok(line) => {
+                if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    if v["type"] == "error" {
+                        failure = v["message"].as_str().map(str::to_owned);
+                    }
+                    if parse(&v, &mut answer)? && last_send.elapsed().as_millis() >= 40 {
+                        let _ = output.send(answer.clone());
+                        last_send = Instant::now();
+                    }
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(_) => (),
+        }
+    }
+    drop(job);
+    let _ = child.wait();
+    if answer.trim().is_empty() {
+        let errors = err.join().unwrap_or_default();
+        let detail = failure
+            .or_else(|| {
+                errors
+                    .into_iter()
+                    .find(|s| !s.starts_with("WARNING") && !s.starts_with("- "))
+            })
+            .unwrap_or_default();
+        return Err(format!(
+            "Yanıt alınamadı. Oturumu ve model seçimini kontrol et. {}",
+            detail.chars().take(260).collect::<String>()
+        ));
+    }
+    Ok(answer.trim().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn answers() {
+        let mut a = String::new();
+        for d in ["Mer", "haba"] {
+            assert!(parse(&json!({"event":"step_update","step_update":{"step_type":"agent_response","text_delta":d}}),&mut a).unwrap());
+        }
+        assert_eq!(a, "Merhaba");
+        parse(
+            &json!({"type":"item.completed","item":{"type":"agent_message","text":"Tamam"}}),
+            &mut a,
+        )
+        .unwrap();
+        assert_eq!(a, "Tamam");
+        assert!(parse(
+            &json!({"event":"result","result":{"status":"ERROR","error":"quota"}}),
+            &mut a
+        )
+        .is_err());
+    }
+    #[test]
+    fn flags() {
+        assert!(!valid("--help"));
+        assert!(valid("gpt-6.1-sol"));
+    }
+}

@@ -1,0 +1,7 @@
+node_modules
+dist
+checks
+src-tauri/target
+src-tauri/gen
+Pirilti.exe
+*.log

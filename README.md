@@ -1,0 +1,69 @@
+# Pırıltı
+
+Windows 10/11 için tek soruluk, klavye ile kullanılan AI penceresi. Arayüz React ve TypeScript, Windows katmanı Tauri 2 ve Rust ile yazıldı.
+
+## Başlatma
+
+Pirilti.exe dosyasını çalıştır. Pencereyi kapatsan bile uygulama bildirim alanında açık kalır. Tamamen kapatmak için yıldız simgesine sağ tıkla ve **Çıkış** seç. Windows ile otomatik başlatma isteğe bağlıdır. WebView2 Runtime ve oturum açılmış en az bir desteklenen komut satırı aracı gerekir.
+
+| İşlem | Kısayol |
+| --- | --- |
+| Göster veya kapat | Alt + Q |
+| Soruyu gönder | Enter |
+| Yeni satır | Shift + Enter |
+| Görsel yapıştır (Codex) | Ctrl + V |
+| Yanıttan sonra temizle | Ctrl + Enter |
+| Menüyü kapat veya soruyu silip gizle | Esc |
+
+Kısayol başka bir uygulamadaysa ilk uygun kombinasyon seçilir. Ayarlar bölümünde Kısayol düğmesine tıkla ve yeni tuşlara bas. Ctrl, Alt veya Win ile bir tuşu birlikte kullanabilir, Shift ekleyebilir ya da tek başına bir işlev tuşu seçebilirsin. Esc kaydı iptal eder. Pırıltı görünürken başka bir uygulama odakta olsa bile kısayol pencereyi kapatır. Tekrar bastığında pencere açılır. Üst kenardan tutarak pencereyi taşıyabilirsin. Sistem tepsisindeki simgeye tıklayarak da açabilirsin.
+
+## Görünüm
+
+Sağ üstteki ayarlar düğmesinden Koyu, Açık veya Sistem seçeneğini seçebilirsin. Sistem seçiliyken pencere Windows’un uygulama temasını takip eder.
+
+Saydamlık kapalıyken pencere tamamen opaktır. Açtığında çubukla %10–75 arasında bir değer seçebilirsin. İlk değer %42’dir. Saydamlığı kapatıp açtığında son seçtiğin değer geri gelir.
+
+ChatGPT (Codex), Gemini (Antigravity) ve Claude (Claude Code) simgeleri yerel olarak paketlenen [Lobe Icons](https://github.com/lobehub/lobe-icons) koleksiyonundan gelir. Marka hakları ilgili sahiplerine aittir.
+
+## Model ve düşünme düzeyi
+
+Kurulu hizmetlerin model listeleri açılışta arka planda yenilenir. Son başarılı liste cihazda saklanır. Menü tekrar açıldığında liste beş dakikadan eskiyse yenilenir.
+
+Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomatik seçeneği hizmetin kendi ayarını kullanır. Gemini’de aynı modelin farklı düzeyleri tek satırda toplanır. İlk seçimde varsa Orta kullanılır. Düzeyi değiştirdiğinde uygulama ilgili Antigravity model kimliğini seçer. Daha önce seçtiğin düzey her model için ayrı hatırlanır.
+
+## Sağlayıcılar
+
+- Codex için güncel Codex CLI ve kayıtlı oturum gerekir. Varsayılan model CLI tarafından seçilir. Model listesi yerel Codex önbelleğinden okunur. Kullanıcı yapılandırması, kabuk ve kancalar devre dışı bırakılır. Salt okunur ve geçici oturum açılır. Son mesaj tamamlandığında görünür.
+- Antigravity için agy.exe ve açık oturum gerekir. Model menüsü agy models çıktısını kullanır. Yanıt parçalar halinde gösterilir. Araç izinleri strict seçilir.
+- Claude Code için yerel claude.exe ve oturum gerekir. Araçlar devre dışı bırakılarak tek seferlik print modu kullanılır.
+- Model menüsüne elle geçerli bir model kimliği de yazabilirsin. Erişimin ve kullanım ücretlerin seçtiğin hizmete bağlıdır.
+
+Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. Her istek yeni bir geçici dizinde başlar. Ekler yalnızca Codex ile PNG veya JPEG olarak en fazla 8 MB boyutunda kabul edilir. Gönderdiğin içerik ilgili sağlayıcının hizmetine gider. CLI ve hizmet kendi kayıtlarını tutabilir. İptal, sunucuya ulaşmış bir isteğin ücretini geri almaz. Araç sınırlamaları tam bir güvenlik yalıtımı sağlamaz.
+
+## Hesap, kota ve güven
+
+Pırıltı bağımsız bir uygulamadır. OpenAI, Google veya Anthropic tarafından geliştirilmemiştir ve bu şirketlerin resmî onayını taşımaz. Her kullanıcı kendi hesabıyla ilgili sağlayıcının aracında oturum açar. Kullanım seçilen hesabın kotasından düşebilir veya API ve ek kullanım ücretlerine yansıyabilir. Pırıltı kalan kotayı ölçmez. Güncel limitler ve faturalar için sağlayıcının hesap ekranını kontrol et.
+
+Pırıltı her CLI başlatmasından önce Windows Authenticode imzasını ve imzalayan kuruluşu denetler. Ağdan yeni sertifika iptal kayıtları indirmez. İmzasız, beklenmeyen bir kuruluş tarafından imzalanmış veya doğrulanamayan dosyaları atlar. Geçerli bir kopya bulunamazsa hizmet kullanılamaz. Bu durumda sağlayıcının resmî Windows sürümünü kur. Yayıncı denetimi dosyanın tam sürümünü, eklentilerini veya yerel yapılandırmasını doğrulamaz.
+
+## Claude Code ile dağıtım
+
+Dağıtımdan önce [Anthropic’in Claude Code koşullarını](https://code.claude.com/docs/en/legal-and-compliance) ve [ticari hizmet sözleşmesini](https://www.anthropic.com/legal/commercial-terms) incele. Anthropic ile farklı bir anlaşma yoksa ürün içinde Claude Code çalıştırmak için ticari koşulları kabul etmek gerekir.
+
+- Claude Code’u değiştirmeden kullan. Yerleşik oturum açma yöntemlerini kısıtlama. Pırıltı paketi Claude Code içermez.
+- Her kullanıcı kendi hesabıyla doğrudan Claude Code üzerinden giriş yapmalı. Pırıltı içinde Claude.ai oturumu açtırma, oturum bilgilerini toplama veya abonelikleri ortak kullanıma açma.
+- Kullanıcı adına kullanım satın alma, yeniden satış veya istekleri ortak bir hesaptan yönlendirme. Doğrudan API entegrasyonunda desteklenen API anahtarını veya bulut sağlayıcısını kullan.
+- Ürün adında ve tanıtımında Anthropic ortaklığı veya onayı izlenimi verme. Dağıtımdan önce marka ve simge kullanımını ayrıca kontrol et.
+
+## Geliştirme
+
+Windows'ta güncel Node.js, Rust MSVC, Visual Studio C++ Build Tools ve WebView2 ile proje kökünde çalıştır.
+
+```powershell
+npm ci
+npm run dev
+cargo test --release --manifest-path src-tauri/Cargo.toml
+npm run build
+```
+
+Yeniden derlemeden önce açık Pırıltı örneğini sistem tepsisinden kapat. Derleme programı proje köküne Pirilti.exe olarak kopyalar. Windows yükleyicisi gerekmez.

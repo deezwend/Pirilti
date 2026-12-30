@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, ImagePlus, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
+import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, ImagePlus, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, Gauge, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import '@fontsource-variable/manrope'
@@ -139,7 +139,8 @@ function App(){
 
  const [query,setQuery]=useState('')
  const [panel,setPanel]=useState<Panel>(null)
- const quotas=useQuotas(installed,panel==='provider')
+ const [showQuotas,setShowQuotas]=useState(()=>pref('showQuotas','on')==='on')
+ const quotas=useQuotas(installed,showQuotas&&panel==='provider')
  const {models,loading,defaults}=useModels(installed,provider,panel==='models'||panel==='provider'||panel==='effort')
  const defaultName=defaults[provider]
  const defaultInfo=defaultName??(defaultName===undefined?'Kontrol ediliyor…':'Model bilgisi alınamadı')
@@ -314,8 +315,11 @@ function App(){
          save('transparent',transparent?'off':'on');setTransparent(!transparent)
        }}><span/></button>
      </div>
+     <label><Gauge/>Kullanım limitlerini göster<button className="switch" role="switch" aria-label="Kullanım limitlerini göster" aria-checked={showQuotas}
+       data-tip={showQuotas?'Limitleri gizle ve kota sorgularını durdur':'Hizmet menüsünde kalan kotayı göster'}
+       onClick={()=>{save('showQuotas',showQuotas?'off':'on');setShowQuotas(!showQuotas)}}><span/></button></label>
      <label><Power/>Windows açıldığında başlat<button data-tip={startup?'Otomatik başlatmayı kapat':'Windows ile birlikte başlat'} aria-label="Otomatik başlat"  role="switch" aria-checked={startup} className="switch" onClick={()=>void invoke<boolean>('startup',{enabled:!startup}).then(setStartup).catch(e=>setError(String(e)))}><span/></button></label>
-     <p className="usage"><strong>Hesap ve kullanım</strong> Soruların seçtiğin hizmete gönderilir. Kendi hesabının kotası kullanılır. API veya ek kullanım ücrete tabi olabilir. Hizmet menüsünde desteklenen hesapların kalan kotasını ve yerel yenilenme saatini görebilirsin. Veriler beş dakika bellekte tutulur.</p>
+     <p className="usage"><strong>Hesap ve kullanım</strong> Soruların seçtiğin hizmete gönderilir. Kendi hesabının kotası kullanılır. API veya ek kullanım ücrete tabi olabilir. {showQuotas?'Hizmet menüsünde kalan kotanı ve yenilenme saatini görebilirsin. Veriler beş dakika bellekte tutulur.':'Limitler gizliyken yeni kota sorgusu yapılmaz.'}</p>
      <p>Pırıltı bağımsız bir uygulamadır. OpenAI, Google veya Anthropic tarafından geliştirilmemiştir ve bu şirketlerin resmî onayını taşımaz.</p>
      <p>Enter ile gönder, Shift + Enter ile satır ekle. Esc ile kapatınca soru ve yanıt temizlenir. Seçtiğin hizmet kendi geçmişini tutabilir.</p>
    </section>:<>
@@ -348,7 +352,7 @@ function App(){
     </footer>
     {panel==='provider'&&<section className="menu">
       {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+(installed.includes(p)?' ile devam et':blocked.includes(p)?' imzası doğrulanamadı. Resmî sürümü kur.':' kurulu değil')} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">Varsayılan · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?'İmza doğrulanamadı':'Kurulu değil'}</small>:p===provider&&<Check/>}</button>
-        {installed.includes(p)&&<QuotaRows entry={quotas[p]}/>}</div>)}
+        {showQuotas&&installed.includes(p)&&<QuotaRows entry={quotas[p]}/>}</div>)}
       <p className="usage">Her soru kendi hesabının kotasını kullanır. API veya ek kullanım ücrete tabi olabilir. Claude Code’a kendi hesabınla giriş yap.</p>
     </section>}
     {panel==='effort'&&<section className="menu reasoning">

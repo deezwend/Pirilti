@@ -48,7 +48,9 @@ Pırıltı her CLI başlatmasından önce Windows Authenticode imzasını ve imz
 
 ## Kalan kota
 
-Hizmet menüsü açıldığında Pırıltı, doğrulanmış araçlardan kalan yüzdeleri ve varsa yenilenme tarihlerini alır. Tarihler cihazın yerel saatine göredir. Sonuçlar yalnızca bellekte önbelleğe alınır. Menüyü beş dakika sonra yeniden açınca veriler yenilenir. Hesap değişikliğinde eski değerler bu süre içinde görünebilir. Kota için modele soru gönderilmez.
+Ayarlar’daki **Kullanım limitlerini göster** seçeneği varsayılan olarak açıktır. Kapattığında kota göstergeleri gizlenir ve yeni kota sorgusu yapılmaz. Tercihin cihazda saklanır.
+
+Bu seçenek açıkken hizmet menüsü açıldığında Pırıltı, doğrulanmış araçlardan kalan yüzdeleri ve varsa yenilenme tarihlerini alır. Tarihler cihazın yerel saatine göredir. Sonuçlar yalnızca bellekte önbelleğe alınır. Menüyü beş dakika sonra yeniden açınca veriler yenilenir. Hesap değişikliğinde eski değerler bu süre içinde görünebilir. Kota için modele soru gönderilmez.
 
 - Codex, app-server üzerinden `account/rateLimits/read` yanıtını kullanır.
 - Antigravity, `agy usage --json` çıktısını model gruplarına göre gösterir. API anahtarıyla açılan oturumlarda bu bilgi sunulmayabilir.

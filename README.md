@@ -42,9 +42,19 @@ Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. H
 
 ## Hesap, kota ve güven
 
-Pırıltı bağımsız bir uygulamadır. OpenAI, Google veya Anthropic tarafından geliştirilmemiştir ve bu şirketlerin resmî onayını taşımaz. Her kullanıcı kendi hesabıyla ilgili sağlayıcının aracında oturum açar. Kullanım seçilen hesabın kotasından düşebilir veya API ve ek kullanım ücretlerine yansıyabilir. Pırıltı kalan kotayı ölçmez. Güncel limitler ve faturalar için sağlayıcının hesap ekranını kontrol et.
+Pırıltı bağımsız bir uygulamadır. OpenAI, Google veya Anthropic tarafından geliştirilmemiştir ve bu şirketlerin resmî onayını taşımaz. Her kullanıcı kendi hesabıyla ilgili sağlayıcının aracında oturum açar. Kullanım seçilen hesabın kotasından düşebilir veya API ve ek kullanım ücretlerine yansıyabilir. Güncel limitler ve faturalar için sağlayıcının hesap ekranını kontrol et.
 
 Pırıltı her CLI başlatmasından önce Windows Authenticode imzasını ve imzalayan kuruluşu denetler. Ağdan yeni sertifika iptal kayıtları indirmez. İmzasız, beklenmeyen bir kuruluş tarafından imzalanmış veya doğrulanamayan dosyaları atlar. Geçerli bir kopya bulunamazsa hizmet kullanılamaz. Bu durumda sağlayıcının resmî Windows sürümünü kur. Yayıncı denetimi dosyanın tam sürümünü, eklentilerini veya yerel yapılandırmasını doğrulamaz.
+
+## Kalan kota
+
+Hizmet menüsü açıldığında Pırıltı, doğrulanmış araçlardan kalan yüzdeleri ve varsa yenilenme tarihlerini alır. Tarihler cihazın yerel saatine göredir. Sonuçlar yalnızca bellekte önbelleğe alınır. Menüyü beş dakika sonra yeniden açınca veriler yenilenir. Hesap değişikliğinde eski değerler bu süre içinde görünebilir. Kota için modele soru gönderilmez.
+
+- Codex, app-server üzerinden `account/rateLimits/read` yanıtını kullanır.
+- Antigravity, `agy usage --json` çıktısını model gruplarına göre gösterir. API anahtarıyla açılan oturumlarda bu bilgi sunulmayabilir.
+- Claude Code, destekleyen sürümlerde deneysel `get_usage` isteğini kullanır. `skip_behaviors` ile geçmiş taraması kapatılır. Claude Code’un yerel oturum bilgileri Pırıltı tarafından okunmaz.
+
+Yüzde bildirmeyen hesaplarda, eski sürümlerde ve bağlantı hatalarında tahmin gösterilmez. Kota, kalan soru sayısı değildir. Güncel değerler için sağlayıcının kullanım ekranına bakabilirsin.
 
 ## Claude Code ile dağıtım
 

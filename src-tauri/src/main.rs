@@ -325,6 +325,7 @@ fn main() {
             providers::installed,
             providers::models,
             providers::default_model,
+            providers::quota::usage,
             providers::ask,
             providers::cancel
         ])

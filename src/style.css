@@ -147,3 +147,14 @@ article blockquote{border-left:2px solid var(--accent);padding-left:12px}
 .settings{max-height:calc(var(--screen) - 72px);overflow-y:auto;scrollbar-width:thin}
 .card .usage{border-top:1px solid var(--line);padding-top:9px}
 .usage strong{display:block;color:var(--fg);margin-bottom:3px}
+
+.service+.service{border-top:1px solid var(--line);margin-top:5px;padding-top:4px}
+.quota{margin:0 11px 9px 41px;color:var(--dim);font-size:12px;font-weight:550;font-variant-numeric:tabular-nums}
+.quota-row{display:grid;align-items:center;grid-template-columns:minmax(0,1.4fr) minmax(50px,1fr) 84px 140px;gap:10px;min-height:24px}
+.quota-row span:first-child{overflow-wrap:anywhere}
+.quota-row span:last-child{text-align:right}
+.quota-row strong{color:var(--soft);text-align:right;font-weight:650}
+.quota-track{border-radius:5px;height:5px;background:var(--line);overflow:hidden}
+.quota-track i{height:100%;display:block;border-radius:inherit;background:var(--dim)}
+.quota-track.low i{background:#e89650}
+@media(max-width:540px){.quota-row{grid-template-columns:1fr 86px;gap:3px 7px;margin-bottom:7px}.quota-track{grid-row:2}.quota-row span:last-child{grid-column:2;white-space:nowrap;justify-self:end}.quota{margin-left:12px}}

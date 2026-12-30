@@ -1,3 +1,4 @@
+pub mod quota;
 mod trust;
 use base64::Engine;
 use serde::Serialize;
@@ -289,19 +290,28 @@ fn read_default(provider: &str) -> Option<String> {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned);
     }
+    let message = metadata(provider, false)?;
+    reported_default(provider, &message)
+}
+
+fn metadata(provider: &str, usage: bool) -> Option<Value> {
     let dir = tempfile::tempdir().ok()?;
     let cli = find(provider).ok()?;
     let mut cmd = hidden(&cli.path);
     cmd.current_dir(dir.path())
         .stdin(Stdio::piped())
         .stderr(Stdio::null());
-    let messages = match provider {
+    let mut messages = match provider {
+        "agy" if usage => {
+            cmd.args(["usage", "--json"]);
+            vec![]
+        }
         "codex" => {
             cmd.args(["app-server", "--disable", "hooks"]);
             vec![
                 json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"pirilti","title":"Pirilti","version":env!("CARGO_PKG_VERSION")}}}),
                 json!({"method":"initialized"}),
-                json!({"id":2,"method":"model/list","params":{}}),
+                json!({"id":2,"method":if usage {"account/rateLimits/read"} else {"model/list"},"params":{}}),
             ]
         }
         "claude" => {
@@ -325,6 +335,9 @@ fn read_default(provider: &str) -> Option<String> {
         }
         _ => return None,
     };
+    if usage && provider == "claude" {
+        messages.push(json!({"type":"control_request","request_id":"quota","request":{"subtype":"get_usage","skip_behaviors":true}}));
+    }
     let job = Job::new().ok()?;
     let mut child = cmd.spawn().ok()?;
     if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as _) } == 0 {
@@ -340,15 +353,25 @@ fn read_default(provider: &str) -> Option<String> {
     let (tx, rx) = mpsc::channel();
     let provider = provider.to_owned();
     thread::spawn(move || {
+        if provider == "agy" {
+            if let Ok(value) = serde_json::from_reader::<_, Value>(output) {
+                let _ = tx.send(value);
+            }
+            return;
+        }
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             let Ok(message) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
-            if let Some(name) = reported_default(&provider, &message) {
-                let _ = tx.send(name);
-                break;
-            }
-            if message["id"] == 2 || message["request_id"] == "models" {
+            let done = match provider.as_str() {
+                "codex" => message["id"] == 2,
+                "claude" if usage => {
+                    message["response"]["request_id"] == "quota" || message["request_id"] == "quota"
+                }
+                _ => reported_default(&provider, &message).is_some(),
+            };
+            if done {
+                let _ = tx.send(message);
                 break;
             }
         }

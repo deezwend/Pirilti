@@ -11,6 +11,7 @@ import codex from '@lobehub/icons-static-svg/icons/openai.svg'
 import agy from '@lobehub/icons-static-svg/icons/gemini-color.svg'
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
 import './style.css'
+import {QuotaRows,useQuotas} from './quotas'
 
 import {automaticEffort,levels,useModels,type Provider,type Model} from './models'
 type Panel = 'settings'|'provider'|'models'|'effort'|null
@@ -138,6 +139,7 @@ function App(){
 
  const [query,setQuery]=useState('')
  const [panel,setPanel]=useState<Panel>(null)
+ const quotas=useQuotas(installed,panel==='provider')
  const {models,loading,defaults}=useModels(installed,provider,panel==='models'||panel==='provider'||panel==='effort')
  const defaultName=defaults[provider]
  const defaultInfo=defaultName??(defaultName===undefined?'Kontrol ediliyor…':'Model bilgisi alınamadı')
@@ -313,7 +315,7 @@ function App(){
        }}><span/></button>
      </div>
      <label><Power/>Windows açıldığında başlat<button data-tip={startup?'Otomatik başlatmayı kapat':'Windows ile birlikte başlat'} aria-label="Otomatik başlat"  role="switch" aria-checked={startup} className="switch" onClick={()=>void invoke<boolean>('startup',{enabled:!startup}).then(setStartup).catch(e=>setError(String(e)))}><span/></button></label>
-     <p className="usage"><strong>Hesap ve kullanım</strong> Soruların seçtiğin hizmete gönderilir. Kendi hesabının kotası kullanılır. API veya ek kullanım ücrete tabi olabilir. Kalan kotanı sağlayıcının hesap sayfasından kontrol edebilirsin.</p>
+     <p className="usage"><strong>Hesap ve kullanım</strong> Soruların seçtiğin hizmete gönderilir. Kendi hesabının kotası kullanılır. API veya ek kullanım ücrete tabi olabilir. Hizmet menüsünde desteklenen hesapların kalan kotasını ve yerel yenilenme saatini görebilirsin. Veriler beş dakika bellekte tutulur.</p>
      <p>Pırıltı bağımsız bir uygulamadır. OpenAI, Google veya Anthropic tarafından geliştirilmemiştir ve bu şirketlerin resmî onayını taşımaz.</p>
      <p>Enter ile gönder, Shift + Enter ile satır ekle. Esc ile kapatınca soru ve yanıt temizlenir. Seçtiğin hizmet kendi geçmişini tutabilir.</p>
    </section>:<>
@@ -345,7 +347,8 @@ function App(){
      </>:<button className="send" aria-label="Gönder" data-tip={!installed.includes(provider)?'Önce kurulu bir hizmet seç':!text.trim()&&!image?'Göndermek için bir soru yaz':'Gönder · Enter'} disabled={(!text.trim()&&!image)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
     </footer>
     {panel==='provider'&&<section className="menu">
-      {(Object.keys(names) as Provider[]).map(p=><button key={p} data-tip={menuName(p)+(installed.includes(p)?' ile devam et':blocked.includes(p)?' imzası doğrulanamadı. Resmî sürümü kur.':' kurulu değil')} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">Varsayılan · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?'İmza doğrulanamadı':'Kurulu değil'}</small>:p===provider&&<Check/>}</button>)}
+      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+(installed.includes(p)?' ile devam et':blocked.includes(p)?' imzası doğrulanamadı. Resmî sürümü kur.':' kurulu değil')} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">Varsayılan · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?'İmza doğrulanamadı':'Kurulu değil'}</small>:p===provider&&<Check/>}</button>
+        {installed.includes(p)&&<QuotaRows entry={quotas[p]}/>}</div>)}
       <p className="usage">Her soru kendi hesabının kotasını kullanır. API veya ek kullanım ücrete tabi olabilir. Claude Code’a kendi hesabınla giriş yap.</p>
     </section>}
     {panel==='effort'&&<section className="menu reasoning">

@@ -1,9 +1,10 @@
+import {languages,percent,systemLanguage,useLanguage,type Lang,type Locale} from './i18n'
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, ImagePlus, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, Gauge, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
+import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, ImagePlus, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import '@fontsource-variable/manrope'
@@ -14,7 +15,7 @@ import './style.css'
 import {QuotaRows,useQuotas} from './quotas'
 
 import {automaticEffort,levels,useModels,type Provider,type Model} from './models'
-type Panel = 'settings'|'provider'|'models'|'effort'|null
+type Panel = 'language'|'settings'|'provider'|'models'|'effort'|null
 const names = {codex:'ChatGPT',agy:'Gemini',claude:'Claude'}
 const tools = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}
 const menuName = (id:Provider)=>names[id]+' ('+tools[id]+')'
@@ -26,11 +27,11 @@ const fallbackKeys = ['Alt+Q','Ctrl+Space','Ctrl+Shift+Space','Alt+Space','Ctrl+
 const pref = (k:string, fallback='')=> localStorage.getItem(k) || fallback
 const save = (k:string,v:string)=> localStorage.setItem(k,v)
 const keyLabel = (k:string)=>k.split('+').map(part=>{
- const labels:Record<string,string>={Super:'Win',Space:'Boşluk',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
+ const labels:Record<string,string>={Super:'Win',Space:'Space',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
  return labels[part]??part.replace(/^(Key|Digit)/,'')
 }).join(' + ')
 
-function ShortcutRecorder({value,bind}:{value:string,bind:(key:string)=>Promise<void>}){
+function ShortcutRecorder({value,bind,t}:{t:Locale['t'],value:string,bind:(key:string)=>Promise<void>}){
  const [recording,setRecording]=useState(false)
  const [saving,setSaving]=useState(false)
  const [preview,setPreview]=useState('')
@@ -39,10 +40,10 @@ function ShortcutRecorder({value,bind}:{value:string,bind:(key:string)=>Promise<
    setPreview('')
  }
  return <div className="setting shortcut">
-   <Keyboard/>Kısayol
-   {recording&&<small>Esc ile iptal et</small>}
-   <button className="pill" aria-label="Pencere kısayolu" aria-pressed={recording} disabled={saving}
-     data-tip={recording?'Kaydı iptal et':'Yeni kısayol için tıkla ve tuşlara bas'}
+   <Keyboard/>{t.shortcut}
+   {recording&&<small>Esc</small>}
+   <button className="pill" aria-label={t.shortcut} aria-pressed={recording} disabled={saving}
+     data-tip={recording?t.close:t.record}
      onClick={()=>recording?cancel():setRecording(true)} onBlur={cancel}
      onKeyDown={e=>{
        if(!recording)return
@@ -57,7 +58,7 @@ function ShortcutRecorder({value,bind}:{value:string,bind:(key:string)=>Promise<
          return
        }
        if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)){
-         setPreview('Ctrl, Alt veya Win ile dene')
+         setPreview(t.modifier)
          return
        }
        const key=[...mods,e.code.replace(/^Key(?=[A-Z]$)/,'')].join('+')
@@ -68,7 +69,7 @@ function ShortcutRecorder({value,bind}:{value:string,bind:(key:string)=>Promise<
      onKeyUp={e=>{
        if(recording&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&['Control','Alt','Shift','Meta'].includes(e.key))setPreview('')
      }}>
-     {saving?'Kaydediliyor…':recording?preview||'Tuşlara bas…':keyLabel(value)||'Kısayol seç'}
+     {saving?t.saving:recording?preview||t.press:keyLabel(value)||t.shortcut}
    </button>
  </div>
 }
@@ -131,19 +132,71 @@ function Tooltip(){
  })
  return target?<div ref={tip} id="tooltip" role="tooltip"/>:null
 }
-function App(){
+function LanguagePanel({locale,system,back,choose}:{
+ locale:Locale,system:Lang,back:()=>void,choose:(code:string)=>void
+}){
+ const {lang,t,choice}=locale
+ const display=new Intl.DisplayNames([lang],{type:'language'})
+ const options=[['system',t.system],...Object.entries(languages)]
+ const group=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{group.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus()},[])
+ function move(e:React.KeyboardEvent<HTMLDivElement>){
+   const buttons=Array.from(e.currentTarget.querySelectorAll('button'))
+   const index=buttons.indexOf(e.target as HTMLButtonElement)
+   const cols=getComputedStyle(e.currentTarget).gridTemplateColumns.split(' ').length
+   const rtl=lang==='ar'
+   let next=index
+   switch(e.key){
+     case 'Home':next=0;break
+     case 'End':next=buttons.length-1;break
+     case 'ArrowUp':next=Math.max(0,index-cols);break
+     case 'ArrowDown':next=index===0?1:index+cols;break
+     case 'ArrowLeft':next+=rtl?1:-1;break
+     case 'ArrowRight':next+=rtl?-1:1;break
+     default:return
+   }
+   e.preventDefault()
+   buttons[next]?.focus()
+ }
+ return <section className="settings language-panel">
+   <button className="back" data-tip={t.back+' · Esc'} onClick={back}><ArrowLeft/>{t.language}</button>
+   <div ref={group} className="language-grid" role="group" aria-label={t.language} onKeyDown={move}>
+     {options.map(([code,name])=>{
+       const auto=code==='system'
+       const subtitle=auto?languages[system]:display.of(code==='zh-CN'?'zh-Hans':code==='zh-TW'?'zh-Hant':code)
+       return <button key={code} data-language={code} aria-pressed={choice===code} onClick={()=>choose(code)}>
+         {auto&&<Monitor/>}
+         <span><bdi lang={auto?lang:code}>{name}</bdi>
+           {subtitle?.toLowerCase()!==name.toLowerCase()&&<small><bdi>{subtitle}</bdi></small>}
+         </span>
+         {choice===code&&<Check/>}
+       </button>
+     })}
+   </div>
+ </section>
+}
+
+function App({system}:{system:Lang}){
+ const locale=useLanguage(system)
+ const {t,lang,choice,select}=locale
+ const levelName=(id:string)=>Object.hasOwn(levels,id)?t[id as keyof typeof t]:undefined
  const [provider,setProvider]=useState<Provider>(pref('provider','codex') as Provider)
  const [blocked,setBlocked]=useState<Provider[]>([])
  const [installed,setInstalled]=useState<Provider[]>([])
  const [model,setModel]=useState(pref(provider))
 
  const [query,setQuery]=useState('')
+ const languageButton=useRef<HTMLButtonElement>(null)
+ function backToSettings(){
+   setPanel('settings')
+   requestAnimationFrame(()=>languageButton.current?.focus())
+ }
  const [panel,setPanel]=useState<Panel>(null)
  const [showQuotas,setShowQuotas]=useState(()=>pref('showQuotas','on')==='on')
  const quotas=useQuotas(installed,showQuotas&&panel==='provider')
  const {models,loading,defaults}=useModels(installed,provider,panel==='models'||panel==='provider'||panel==='effort')
  const defaultName=defaults[provider]
- const defaultInfo=defaultName??(defaultName===undefined?'Kontrol ediliyor…':'Model bilgisi alınamadı')
+ const defaultInfo=defaultName??(defaultName===undefined?t.loading:t.unknownModel)
  const selected=models.find(m=>m.id===model||Object.values(m.variants).includes(model))
  const commonLevels=!model&&provider!=='agy'&&models.length
    ?models[0].levels.filter(k=>models.every(m=>m.levels.includes(k))):[]
@@ -153,8 +206,8 @@ function App(){
  const saved=pref(effortKey)
  const effort=variant||(choices.includes(saved)?saved:'')
  const autoLevel=automaticEffort(provider,models,model,defaultName)
- const autoLabel=autoLevel&&Object.hasOwn(levels,autoLevel)?levels[autoLevel]:null
- const automaticText=autoLabel?'Otomatik · '+autoLabel:'Otomatik'
+ const autoLabel=autoLevel&&Object.hasOwn(levels,autoLevel)?levelName(autoLevel):null
+ const automaticText=autoLabel?t.auto+' · '+autoLabel:t.auto
  const [hotkey,setHotkey]=useState(pref('hotkey','Alt+Q'))
  const [systemLight,setSystemLight]=useState(()=>matchMedia('(prefers-color-scheme: light)').matches)
  useEffect(()=>{
@@ -194,7 +247,7 @@ function App(){
  }
  async function bind(key:string){
     try{await invoke('shortcut',{key});setHotkey(key);save('hotkey',key);setError('')}
-    catch(e){setError(String(e));throw e}
+    catch(e){setError(lang==='tr'?String(e):t.badShortcut);throw e}
  }
  useEffect(()=>{
     const handlers=[
@@ -215,14 +268,14 @@ function App(){
        const {ready:found,blocked}=await invoke<{ready:Provider[],blocked:Provider[]}>('installed')
        setBlocked(blocked)
        setInstalled(found)
-       if(blocked.includes(provider))setError(names[provider]+' için imza veya yayıncı doğrulanamadı. Resmî sürümü kur ya da başka bir hizmet seç.')
+       if(blocked.includes(provider))setError(names[provider]+' · '+t.unverified+'. '+t.install)
        else if(found.length && !found.includes(provider))changeProvider(found[0])
-       else if(!found.length)setError('Codex, Antigravity veya Claude Code komut satırı aracını kurup oturum aç.')
+       else if(!found.length)setError(t.install)
        try{await invoke('shortcut',{key:hotkey})}
        catch{
          setHotkey('')
          for(const key of fallbackKeys.filter(k=>k!==hotkey)){
-           try{await bind(key);setError('Eski kısayol kullanımda. Yeni kısayolun '+keyLabel(key)+'.');break}catch{}
+           try{await bind(key);setError(t.fallback+' · '+keyLabel(key)+'.');break}catch{}
          }
        }
        await invoke('ready')
@@ -238,6 +291,7 @@ function App(){
    function handle(e:KeyboardEvent){
       if(e.key==='Escape'){
         e.preventDefault()
+        if(panel==='language'){backToSettings();return}
         if(panel){setPanel(null);requestAnimationFrame(focus)}
         else {stop();void invoke('hide')}
       }
@@ -248,7 +302,7 @@ function App(){
  },[panel,answer,busy])
  function attach(file?:File){
    if(!file||busy||provider!=='codex')return
-   if(!['image/png','image/jpeg'].includes(file.type)||file.size>8388608){setError('En fazla 8 MB boyutunda PNG veya JPG seç.');return}
+   if(!['image/png','image/jpeg'].includes(file.type)||file.size>8388608){setError(t.imageSize);return}
    const id=++generation.current
    const reader=new FileReader()
    reader.onload=()=>{if(id===generation.current){setImage(String(reader.result));setError('');focus()}}
@@ -262,9 +316,15 @@ function App(){
     const output=new Channel<string>()
     output.onmessage=s=>{if(current.current===id)setAnswer(s)}
     try{
-      const result=await invoke<string>('ask',{req:{id,provider,model,effort:provider==='agy'?'':effort,prompt:text.trim()||'Bu görseli açıkla.',image:image?.split(',')[1]??null},output})
+      const result=await invoke<string>('ask',{req:{id,provider,model,effort:provider==='agy'?'':effort,prompt:text.trim()||t.describe,image:image?.split(',')[1]??null},output})
       if(current.current===id)setAnswer(result)
-    }catch(e){if(current.current===id)setError(String(e))}
+    }catch(e){if(current.current===id){
+        const message=String(e)
+        const code=message.split(' ',1)[0].slice(1)
+        setError(message.startsWith('@')&&Object.hasOwn(t,code)
+          ? t[code as keyof typeof t]+message.slice(code.length+1)
+          : message)
+      }}
     finally{if(current.current===id){current.current=null;setBusy(false)}}
  }
  function toggle(p:Panel){
@@ -275,7 +335,7 @@ function App(){
  const search=query.trim().toLowerCase()
  const shown=models.filter(m=>[m.label,m.id,...Object.values(m.variants)].some(s=>s.toLowerCase().includes(search)))
  const defaultLabel=models.find(m=>m.id===defaultName||Object.values(m.variants).includes(defaultName||''))?.label||defaultName
- const modelName=model?shortModelName(selected?.label||model):defaultLabel?shortModelName(defaultLabel.replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|none|persistent)\)$/i,'')):'Varsayılan'
+ const modelName=model?shortModelName(selected?.label||model):defaultLabel?shortModelName(defaultLabel.replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|none|persistent)\)$/i,'')):t.default
  const result=!!answer||busy
  function choose(id:string){
    save(provider,id);setModel(id);setPanel(null);setError('');requestAnimationFrame(focus)
@@ -292,89 +352,93 @@ function App(){
  return <div ref={card} className={'card '+(theme==='system'?(systemLight?'light':'dark'):theme)}
    style={{'--opacity':transparent?1-transparency/100:1} as CSSProperties}>
    <header onMouseDown={e=>{if(e.button===0&&!(e.target as Element).closest('button'))void getCurrentWindow().startDragging()}}>
-      <button className={'icon '+(panel==='settings'?'selected':'')} data-tip={panel==='settings'?'Ayarları kapat':'Ayarları aç'} aria-label="Ayarlar" onClick={()=>toggle('settings')}><Settings2/></button>
+      <button className={'icon '+(panel==='settings'?'selected':'')} data-tip={panel==='settings'?t.close:t.settings} aria-label={t.settings} onClick={()=>toggle('settings')}><Settings2/></button>
    </header>
-   {panel==='settings'?<section className="settings">
-     <button className="back" data-tip="Geri dön · Esc" onClick={()=>toggle('settings')}><ArrowLeft/> Ayarlar</button>
-     <ShortcutRecorder value={hotkey} bind={bind}/>
-     <div className="setting" role="group" aria-label="Görünüm">
-       <Palette/>Görünüm
+   {panel==='language'?<LanguagePanel locale={locale} system={system} back={backToSettings}
+     choose={code=>{setError('');select(code);backToSettings()}}/>:panel==='settings'?<section className="settings">
+     <button className="back" data-tip={t.back+' · Esc'} onClick={()=>toggle('settings')}><ArrowLeft/> {t.settings}</button>
+     <button ref={languageButton} className="language-link" data-tip={t.language} onClick={()=>setPanel('language')}>
+       <Languages/>{t.language}<span>{choice==='system'?t.system+' · ':''}<bdi>{languages[lang]}</bdi></span><ChevronRight/>
+     </button>
+     <ShortcutRecorder t={t} value={hotkey} bind={bind}/>
+     <div className="setting" role="group" aria-label={t.appearance}>
+       <Palette/>{t.appearance}
        <div className="themes">
-         {([['dark','Koyu',Moon],['light','Açık',Sun],['system','Sistem',Monitor]] as const).map(([id,name,Icon])=>
-           <button key={id} data-tip={id==='system'?'Windows temasını takip et':name+' temayı kullan'} aria-pressed={theme===id} onClick={()=>{save('theme',id);setTheme(id)}}><Icon/>{name}</button>)}
+         {([['dark',t.dark,Moon],['light',t.light,Sun],['system',t.system,Monitor]] as const).map(([id,name,Icon])=>
+           <button key={id} data-tip={t.appearance+' · '+name} aria-pressed={theme===id} onClick={()=>{save('theme',id);setTheme(id)}}><Icon/>{name}</button>)}
        </div>
      </div>
      <div className="setting">
-       <Blend/>Saydamlık
-       <input aria-label="Saydamlık düzeyi" type="range" min="10" max="75" step="1" disabled={!transparent}
+       <Blend/>{t.opacity}
+       <input aria-label={t.opacity} type="range" min="10" max="75" step="1" disabled={!transparent}
          style={{'--fill':(transparency-10)/65*100+'%'} as CSSProperties}
-         value={transparency} aria-valuetext={'%'+transparency}
+         value={transparency} aria-valuetext={percent(lang,transparency)}
          onChange={e=>{setTransparency(+e.target.value);save('transparency',e.target.value)}}/>
-       <output>%{transparent?transparency:0}</output>
-       <button className="switch" data-tip={transparent?'Saydamlığı kapat':'Saydamlığı aç'} aria-label="Saydamlık" role="switch" aria-checked={transparent} onClick={()=>{
+       <output>{percent(lang,transparent?transparency:0)}</output>
+       <button className="switch" data-tip={t.opacity} aria-label={t.opacity} role="switch" aria-checked={transparent} onClick={()=>{
          save('transparent',transparent?'off':'on');setTransparent(!transparent)
        }}><span/></button>
      </div>
-     <label><Gauge/>Kullanım limitlerini göster<button className="switch" role="switch" aria-label="Kullanım limitlerini göster" aria-checked={showQuotas}
-       data-tip={showQuotas?'Limitleri gizle ve kota sorgularını durdur':'Hizmet menüsünde kalan kotayı göster'}
+     <label><Gauge/>{t.limits}<button className="switch" role="switch" aria-label={t.limits} aria-checked={showQuotas}
+       data-tip={t.limits}
        onClick={()=>{save('showQuotas',showQuotas?'off':'on');setShowQuotas(!showQuotas)}}><span/></button></label>
-     <label><Power/>Windows açıldığında başlat<button data-tip={startup?'Otomatik başlatmayı kapat':'Windows ile birlikte başlat'} aria-label="Otomatik başlat"  role="switch" aria-checked={startup} className="switch" onClick={()=>void invoke<boolean>('startup',{enabled:!startup}).then(setStartup).catch(e=>setError(String(e)))}><span/></button></label>
-     <p className="usage"><strong>Hesap ve kullanım</strong> Soruların seçtiğin hizmete gönderilir. Kendi hesabının kotası kullanılır. API veya ek kullanım ücrete tabi olabilir. {showQuotas?'Hizmet menüsünde kalan kotanı ve yenilenme saatini görebilirsin. Veriler beş dakika bellekte tutulur.':'Limitler gizliyken yeni kota sorgusu yapılmaz.'}</p>
-     <p>Pırıltı bağımsız bir uygulamadır. OpenAI, Google veya Anthropic tarafından geliştirilmemiştir ve bu şirketlerin resmî onayını taşımaz.</p>
-     <p>Enter ile gönder, Shift + Enter ile satır ekle. Esc ile kapatınca soru ve yanıt temizlenir. Seçtiğin hizmet kendi geçmişini tutabilir.</p>
+     <label><Power/>{t.startup}<button data-tip={t.startup} aria-label={t.startup}  role="switch" aria-checked={startup} className="switch" onClick={()=>void invoke<boolean>('startup',{enabled:!startup}).then(setStartup).catch(e=>setError(String(e)))}><span/></button></label>
+     <p className="usage"><strong>{t.account}</strong> {t.cost} {showQuotas?t.on:t.off}</p>
+     <p>{t.independent}</p>
+     <p>{t.keys}</p>
    </section>:<>
     <div className="compose" onClick={()=>{setPanel(null);focus()}}>
-      {image&&<div className="preview"><img src={image} alt="Eklenen görsel"/>{!result&&<button className="icon" aria-label="Görseli kaldır" data-tip="Görseli kaldır" onClick={()=>setImage(null)}><X/></button>}</div>}
-      <textarea autoFocus spellCheck={false} aria-label="Sorun" rows={1} ref={input} placeholder={image?'Bu görselle ilgili bir şey sor…':'Aklında ne var?'} value={text} readOnly={result} maxLength={22000}
+      {image&&<div className="preview"><img src={image} alt={t.image}/>{!result&&<button className="icon" aria-label={t.remove} data-tip={t.remove} onClick={()=>setImage(null)}><X/></button>}</div>}
+      <textarea dir="auto" autoFocus spellCheck={false} aria-label={t.ask} rows={1} ref={input} placeholder={image?t.imageAsk:t.ask} value={text} readOnly={result} maxLength={22000}
        onChange={e=>setText(e.target.value)}
-       onPaste={e=>{const f=e.clipboardData.files[0];if(f&&!result){e.preventDefault();if(provider!=='codex')setError('Görsel eklemek için '+names.codex+' seç.');else attach(f)}}}
+       onPaste={e=>{const f=e.clipboardData.files[0];if(f&&!result){e.preventDefault();if(provider!=='codex')setError(t.onlyCodex);else attach(f)}}}
        onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&!result){e.preventDefault();void send()}}}/>
     </div>
     {result&&<section className="response">
-      {answer?<article><Markdown remarkPlugins={[gfm]} skipHtml components={{a:({children,href})=><span title={href}>{children} {href&&<code>{href}</code>}</span>,img:({alt})=><span>{alt}</span>}}>{answer}</Markdown></article>:<div className="waiting" role="status">Düşünüyor…</div>}
+      {answer?<article dir="auto"><Markdown remarkPlugins={[gfm]} skipHtml components={{a:({children,href})=><span title={href}>{children} {href&&<code>{href}</code>}</span>,img:({alt})=><span>{alt}</span>}}>{answer}</Markdown></article>:<div className="waiting" role="status">{t.thinking}</div>}
     </section>}
     <footer>
      {!result&&provider==='codex'&&<>
        <input ref={picker} type="file" hidden accept="image/png,image/jpeg" onChange={e=>{attach(e.target.files?.[0]);e.target.value=''}}/>
-       <button className="icon add" data-tip="Görsel ekle veya yapıştır · Ctrl + V" aria-label="Görsel ekle" onClick={()=>picker.current?.click()}><ImagePlus/></button><div className="divider"/>
+       <button className="icon add" data-tip={t.image+' · Ctrl + V'} aria-label={t.image} onClick={()=>picker.current?.click()}><ImagePlus/></button><div className="divider"/>
      </>}
-     <button data-tip={result?'Hizmeti yeni soruda değiştirebilirsin':image?'Hizmeti değiştirmek için görseli kaldır':'Yapay zekâ hizmetini seç'} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||!!image} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!image&&<ChevronDown className="caret"/>}</button>
-     {!result&&<button className={'model '+(panel==='models'?'selected':'')} onClick={()=>toggle('models')} data-tip={!model&&defaultName?'Varsayılan · '+defaultName:'Model seç'}><span>{modelName}</span><ChevronDown className="caret"/></button>}
-     {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label="Düşünme düzeyi"
-       disabled={!choices.length} data-tip={choices.length?'Düşünme düzeyini seç':autoLabel?'Varsayılan düşünme düzeyi · '+autoLabel:!model?'Önce bir model seç':'Bu modelde düşünme düzeyi seçilemiyor'}
-       onClick={()=>toggle('effort')}><Brain/>{levels[effort]||automaticText}<ChevronDown className="caret"/></button>}
+     <button data-tip={image?t.remove:t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||!!image} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!image&&<ChevronDown className="caret"/>}</button>
+     {!result&&<button className={'model '+(panel==='models'?'selected':'')} onClick={()=>toggle('models')} data-tip={!model&&defaultName?t.default+' · '+defaultName:t.model}><span>{modelName}</span><ChevronDown className="caret"/></button>}
+     {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
+       disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
+       onClick={()=>toggle('effort')}><Brain/>{levelName(effort)||automaticText}<ChevronDown className="caret"/></button>}
      <div className="space"/>
-     {busy?<button className="pill" data-tip="Yanıtı durdur" onClick={stop}><Square fill="currentColor" size={12}/>Durdur</button>:answer?<>
-       <button className="icon" aria-label="Yeniden yanıtla" data-tip="Yeniden yanıtla" onClick={()=>void send()}><RotateCcw/></button>
-       <button className="pill" data-tip="Yanıtı panoya kopyala" onClick={async()=>{try{await navigator.clipboard.writeText(answer);setCopied(true);setTimeout(()=>setCopied(false),1800)}catch{setError('Kopyalanamadı. Metni seçip Ctrl + C kullanabilirsin.')}}}>{copied?<Check/>:<Copy/>}{copied?'Kopyalandı':'Kopyala'}</button>
-       <button className="send new" data-tip="Yeni soru sor · Ctrl + Enter" onClick={reset}><Plus/>Yeni soru</button>
-     </>:<button className="send" aria-label="Gönder" data-tip={!installed.includes(provider)?'Önce kurulu bir hizmet seç':!text.trim()&&!image?'Göndermek için bir soru yaz':'Gönder · Enter'} disabled={(!text.trim()&&!image)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
+     {busy?<button className="pill" data-tip={t.stop} onClick={stop}><Square fill="currentColor" size={12}/>{t.stop}</button>:answer?<>
+       <button className="icon" aria-label={t.retry} data-tip={t.retry} onClick={()=>void send()}><RotateCcw/></button>
+       <button className="pill" data-tip={t.copy} onClick={async()=>{try{await navigator.clipboard.writeText(answer);setCopied(true);setTimeout(()=>setCopied(false),1800)}catch{setError(t.copyError)}}}>{copied?<Check/>:<Copy/>}{copied?t.copied:t.copy}</button>
+       <button className="send new" data-tip={t.newQuestion+' · Ctrl + Enter'} onClick={reset}><Plus/>{t.newQuestion}</button>
+     </>:<button className="send" aria-label={t.send} data-tip={!installed.includes(provider)?t.provider:!text.trim()&&!image?t.ask:t.send+' · Enter'} disabled={(!text.trim()&&!image)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
     </footer>
     {panel==='provider'&&<section className="menu">
-      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+(installed.includes(p)?' ile devam et':blocked.includes(p)?' imzası doğrulanamadı. Resmî sürümü kur.':' kurulu değil')} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">Varsayılan · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?'İmza doğrulanamadı':'Kurulu değil'}</small>:p===provider&&<Check/>}</button>
-        {showQuotas&&installed.includes(p)&&<QuotaRows entry={quotas[p]}/>}</div>)}
-      <p className="usage">Her soru kendi hesabının kotasını kullanır. API veya ek kullanım ücrete tabi olabilir. Claude Code’a kendi hesabınla giriş yap.</p>
+      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
+        {showQuotas&&installed.includes(p)&&<QuotaRows locale={locale} entry={quotas[p]}/>}</div>)}
+      <p className="usage">{t.cost}</p>
     </section>}
     {panel==='effort'&&<section className="menu reasoning">
       <div className="list">
         {(variant?choices:['',...choices]).map(level=>
-          <button key={level} data-tip={level?'Düşünme düzeyi · '+levels[level]:'Modelin varsayılan düzeyini kullan'} onClick={()=>chooseEffort(level)}>
-            {levels[level]||'Otomatik'}{!level&&<small className="default-info">{autoLabel||'Düzey bilinmiyor'}</small>}<div className="space"/>{level===effort&&<Check/>}
+          <button key={level} data-tip={level?t.effort+' · '+levelName(level):t.default} onClick={()=>chooseEffort(level)}>
+            {levelName(level)||t.auto}{!level&&<small className="default-info">{autoLabel||t.unknownLevel}</small>}<div className="space"/>{level===effort&&<Check/>}
           </button>)}
       </div>
     </section>}
     {panel==='models'&&<section className="menu">
-      <div className="search"><Search/><input autoFocus value={query} placeholder="Model ara veya model kimliğini yaz" onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>
+      <div className="search"><Search/><input autoFocus value={query} placeholder={t.search} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>
       <div className="list">
-      {!query&&<button data-tip="Hizmetin varsayılan modelini kullan" onClick={()=>choose('')}>Varsayılan <small className="default-info">{defaultInfo}</small><div className="space"/>{!model&&<Check/>}</button>}
-      {shown.map(m=><button data-tip={m.label+' modelini kullan'} key={m.id} onClick={()=>chooseModel(m)}>{m.label}<div className="space"/>{selected===m&&<Check/>}</button>)}
-      {!shown.length&&query.trim()&&<button data-tip="Yazdığın model kimliğini kullan" onClick={()=>choose(query.trim())}>Kullan · {query.trim()}</button>}
-      {loading&&<p>Modeller yükleniyor…</p>}
+      {!query&&<button data-tip={t.default} onClick={()=>choose('')}>{t.default} <small className="default-info">{defaultInfo}</small><div className="space"/>{!model&&<Check/>}</button>}
+      {shown.map(m=><button data-tip={t.use+' · '+m.label} key={m.id} onClick={()=>chooseModel(m)}>{m.label}<div className="space"/>{selected===m&&<Check/>}</button>)}
+      {!shown.length&&query.trim()&&<button data-tip={t.use} onClick={()=>choose(query.trim())}>{t.use} · {query.trim()}</button>}
+      {loading&&<p>{t.loading}</p>}
       </div>
     </section>}
    </>}
    <Tooltip/>
-   {error&&<aside role="alert"><AlertCircle/>{error}<button className="icon" aria-label="Uyarıyı kapat" data-tip="Uyarıyı kapat" onClick={()=>setError('')}><X/></button></aside>}
+   {error&&<aside role="alert"><AlertCircle/>{error}<button className="icon" aria-label={t.close} data-tip={t.close} onClick={()=>setError('')}><X/></button></aside>}
  </div>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+void systemLanguage().then(system=>createRoot(document.getElementById('root')!).render(<App system={system}/>))

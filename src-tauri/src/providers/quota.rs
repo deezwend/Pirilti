@@ -31,14 +31,14 @@ fn rows(provider: &str, v: &Value) -> Vec<Window> {
                 for field in ["primary", "secondary"] {
                     let w = &b[field];
                     let label = match w["windowDurationMins"].as_u64() {
-                        Some(10080) => "Haftalık".into(),
-                        Some(n) if n % 1440 == 0 => format!("{} gün", n / 1440),
-                        Some(n) if n % 60 == 0 => format!("{} saat", n / 60),
-                        Some(n) => format!("{n} dk"),
+                        Some(10080) => "week".into(),
+                        Some(n) if n % 1440 == 0 => format!("{} day", n / 1440),
+                        Some(n) if n % 60 == 0 => format!("{} hour", n / 60),
+                        Some(n) => format!("{n} minute"),
                         None => if field == "primary" {
-                            "Birincil"
+                            "1"
                         } else {
-                            "İkincil"
+                            "2"
                         }
                         .into(),
                     };
@@ -73,10 +73,10 @@ fn rows(provider: &str, v: &Value) -> Vec<Window> {
             {
                 for b in g["buckets"].as_array().into_iter().flatten() {
                     let label = match b["window"].as_str() {
-                        Some("weekly") => "Haftalık",
-                        Some("5h") => "5 saat",
-                        Some("daily") => "Günlük",
-                        _ => b["name"].as_str().unwrap_or("Kota"),
+                        Some("weekly") => "week",
+                        Some("5h") => "5 hour",
+                        Some("daily") => "day",
+                        _ => b["name"].as_str().unwrap_or(""),
                     };
                     add(
                         g["name"].as_str().unwrap_or(""),
@@ -91,11 +91,11 @@ fn rows(provider: &str, v: &Value) -> Vec<Window> {
             let data = &v["response"]["response"];
             if data["rate_limits_available"] == true {
                 for (key, group, period) in [
-                    ("five_hour", "", "5 saat"),
-                    ("seven_day", "", "Haftalık"),
-                    ("seven_day_opus", "Opus", "Haftalık"),
-                    ("seven_day_sonnet", "Sonnet", "Haftalık"),
-                    ("seven_day_oauth_apps", "OAuth", "Haftalık"),
+                    ("five_hour", "", "5 hour"),
+                    ("seven_day", "", "week"),
+                    ("seven_day_opus", "Opus", "week"),
+                    ("seven_day_sonnet", "Sonnet", "week"),
+                    ("seven_day_oauth_apps", "OAuth", "week"),
                 ] {
                     let b = &data["rate_limits"][key];
                     add(

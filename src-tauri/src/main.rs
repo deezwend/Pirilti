@@ -241,6 +241,36 @@ fn dismiss(w: &WebviewWindow) {
 fn hide(window: WebviewWindow) {
     dismiss(&window)
 }
+struct TrayLabels(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>);
+
+#[tauri::command]
+fn display_language() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+    let mut buf = [0u16; 85];
+    let len = unsafe {
+        LCIDToLocaleName(
+            GetUserDefaultUILanguage() as u32,
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+            0,
+        )
+    };
+    if len <= 1 {
+        return None;
+    }
+    String::from_utf16(&buf[..len as usize - 1]).ok()
+}
+
+#[tauri::command]
+async fn tray_labels(app: AppHandle, show: String, quit: String) -> Result<(), String> {
+    let items = app.state::<TrayLabels>();
+    items
+        .0
+        .set_text(show)
+        .and_then(|_| items.1.set_text(quit))
+        .map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| open(app)))
@@ -273,6 +303,7 @@ fn main() {
             let show = MenuItem::with_id(app, "show", "Pırıltı’yı aç", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "exit", "Çıkış", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
+            app.manage(TrayLabels(show, quit));
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Pırıltı")
@@ -317,6 +348,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            display_language,
+            tray_labels,
             ready,
             fit,
             hide,

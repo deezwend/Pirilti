@@ -26,8 +26,8 @@ const GUIDANCE:&str="Pırıltı adlı küçük bir soru-cevap penceresindesin. Y
 fn home() -> PathBuf {
     PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
 }
-const MISSING: &str = "Komut satırı aracı bulunamadı.";
-const BLOCKED: &str = "İmza veya yayıncı doğrulanamadı. Resmî sürümü kur.";
+const MISSING: &str = "@install";
+const BLOCKED: &str = "@unverified";
 fn find(name: &str) -> Result<trust::Verified, &'static str> {
     let mut error = MISSING;
     let exe = match name {
@@ -207,7 +207,7 @@ impl Job {
         unsafe {
             let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if h.is_null() {
-                return Err("İşlem başlatılamadı.".into());
+                return Err("@error".into());
             }
             let job = Self(h);
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -219,7 +219,7 @@ impl Job {
                 std::mem::size_of_val(&limits) as u32,
             ) == 0
             {
-                return Err("İşlem sınırları ayarlanamadı.".into());
+                return Err("@error".into());
             }
             Ok(job)
         }
@@ -449,7 +449,7 @@ pub async fn ask(
     if pending.as_ref().is_some_and(|r| r.0 == id) {
         *pending = None
     }
-    result.map_err(|_| "Yanıt işlemi kesildi.")?
+    result.map_err(|_| "@error")?
 }
 
 fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
@@ -464,7 +464,7 @@ fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
                 return Err(r["error"]
                     .as_str()
                     .or(r.as_str())
-                    .unwrap_or("Yanıt alınamadı.")
+                    .unwrap_or("@error")
                     .into());
             }
             if let Some(t) = r["response"]
@@ -487,7 +487,7 @@ fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
         "turn.failed" => {
             return Err(v["error"]["message"]
                 .as_str()
-                .unwrap_or("Codex yanıt veremedi.")
+                .unwrap_or("@error")
                 .into())
         }
         "stream_event" if v["event"]["delta"]["type"] == "text_delta" => {
@@ -500,13 +500,13 @@ fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
 fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<String, String> {
     let p = req.provider.as_str();
     if !valid(&req.model) || req.prompt.len() > 100_000 {
-        return Err("Model veya soru geçersiz.".into());
+        return Err("@error".into());
     }
     let cli = find(p)?;
     let dir = tempfile::Builder::new()
         .prefix("pirilti-")
         .tempdir()
-        .map_err(|_| "Geçici klasör açılamadı.")?;
+        .map_err(|_| "@error")?;
     let mut c = hidden(&cli.path);
     c.current_dir(dir.path()).stdin(Stdio::piped());
     let mut input = format!("{}{}", GUIDANCE, req.prompt);
@@ -563,7 +563,7 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
                 "",
             ]);
         }
-        _ => return Err("Desteklenmeyen sağlayıcı.".into()),
+        _ => return Err("@error".into()),
     }
     if let Some(level) = req.effort.as_deref().filter(|s| !s.is_empty()) {
         if !matches!(p, "claude" | "codex")
@@ -580,7 +580,7 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
                     | "persistent"
             )
         {
-            return Err("Geçersiz düşünme düzeyi.".into());
+            return Err("@error".into());
         }
         c.arg("--effort").arg(level);
     }
@@ -589,30 +589,30 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
     }
     if let Some(img) = req.image {
         if p != "codex" || img.len() > 12_000_000 {
-            return Err("Görsel yalnızca Codex ile gönderilebilir (en fazla 8 MB).".into());
+            return Err("@onlyCodex".into());
         }
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(img)
-            .map_err(|_| "Görsel geçersiz.")?;
+            .map_err(|_| "@imageSize")?;
         let ext = if bytes.starts_with(b"\x89PNG") {
             "png"
         } else if bytes.starts_with(b"\xff\xd8") {
             "jpg"
         } else {
-            return Err("PNG veya JPG seç.".into());
+            return Err("@imageSize".into());
         };
         let file = dir.path().join(format!("image.{ext}"));
-        fs::write(&file, bytes).map_err(|_| "Görsel hazırlanamadı.")?;
+        fs::write(&file, bytes).map_err(|_| "@error")?;
         c.arg("--image").arg(file);
     }
     if p == "codex" {
         c.arg("-");
     }
     let job = Job::new()?;
-    let mut child = c.spawn().map_err(|e| format!("Araç başlatılamadı. {e}"))?;
+    let mut child = c.spawn().map_err(|e| format!("@error {e}"))?;
     if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as _) } == 0 {
         let _ = child.kill();
-        return Err("İşlem grubuna bağlanılamadı.".into());
+        return Err("@error".into());
     }
     let mut stdin = child.stdin.take().unwrap();
     thread::spawn(move || {
@@ -642,10 +642,10 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
     let mut failure = None;
     loop {
         if flag.load(Ordering::Acquire) {
-            return Err("İptal edildi.".into());
+            return Err("@error".into());
         }
         if now.elapsed().as_secs() >= 180 {
-            return Err("Yanıt süresi doldu. Tekrar dene.".into());
+            return Err("@timeout".into());
         }
         match rx.recv_timeout(Duration::from_millis(60)) {
             Ok(line) => {
@@ -675,7 +675,7 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
             })
             .unwrap_or_default();
         return Err(format!(
-            "Yanıt alınamadı. Oturumu ve model seçimini kontrol et. {}",
+            "@error {}",
             detail.chars().take(260).collect::<String>()
         ));
     }

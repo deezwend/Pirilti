@@ -17,6 +17,12 @@ Pirilti.exe dosyasını çalıştır. Pencereyi kapatsan bile uygulama bildirim 
 
 Kısayol başka bir uygulamadaysa ilk uygun kombinasyon seçilir. Ayarlar bölümünde Kısayol düğmesine tıkla ve yeni tuşlara bas. Ctrl, Alt veya Win ile bir tuşu birlikte kullanabilir, Shift ekleyebilir ya da tek başına bir işlev tuşu seçebilirsin. Esc kaydı iptal eder. Pırıltı görünürken başka bir uygulama odakta olsa bile kısayol pencereyi kapatır. Tekrar bastığında pencere açılır. Üst kenardan tutarak pencereyi taşıyabilirsin. Sistem tepsisindeki simgeye tıklayarak da açabilirsin.
 
+## Dil
+
+İlk açılışta Windows görüntüleme dili kullanılır. Desteklenmeyen dillerde arayüz İngilizce açılır. **Ayarlar → Dil** menüsünden dilini değiştirebilir veya **Sistem** ile Windows diline dönebilirsin. Tercihin cihazda saklanır. Pırıltı her başlangıçta sistem dilini yeniden kontrol eder.
+
+Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, Portekizce, İtalyanca, Lehçe, Ukraynaca, Arapça, Japonca, Korece ve Çince (basitleştirilmiş ve geleneksel) desteklenir. Yanıt dili varsayılan olarak sorunun dilidir. Yalnızca görsel gönderirsen uygulama seçili dilde açıklama ister.
+
 ## Görünüm
 
 Sağ üstteki ayarlar düğmesinden Koyu, Açık veya Sistem seçeneğini seçebilirsin. Sistem seçiliyken pencere Windows’un uygulama temasını takip eder.

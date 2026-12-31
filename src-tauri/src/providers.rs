@@ -430,7 +430,8 @@ pub struct Request {
     model: String,
     effort: Option<String>,
     prompt: String,
-    image: Option<String>,
+    #[serde(default)]
+    images: Vec<String>,
     id: u32,
 }
 #[tauri::command]
@@ -497,6 +498,43 @@ fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
     }
     Ok(answer.len() != before)
 }
+const MAX_IMAGES: usize = 8;
+const MAX_IMAGE_CHARS: usize = 12_000_000;
+const MAX_TOTAL_IMAGE_CHARS: usize = 24_000_000;
+
+/// Decodes base64 image frames and detects each frame's format.
+fn decode_images(images: &[String], provider: &str) -> Result<Vec<(Vec<u8>, &'static str)>, String> {
+    if images.is_empty() {
+        return Ok(vec![]);
+    }
+    if provider != "codex" {
+        return Err("@onlyCodex".into());
+    }
+    if images.len() > MAX_IMAGES {
+        return Err("@imageSize".into());
+    }
+    let mut total = 0;
+    let mut frames = Vec::with_capacity(images.len());
+    for img in images {
+        total += img.len();
+        if img.len() > MAX_IMAGE_CHARS || total > MAX_TOTAL_IMAGE_CHARS {
+            return Err("@imageSize".into());
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(img)
+            .map_err(|_| "@imageSize")?;
+        let ext = if bytes.starts_with(b"\x89PNG") {
+            "png"
+        } else if bytes.starts_with(b"\xff\xd8") {
+            "jpg"
+        } else {
+            return Err("@imageSize".into());
+        };
+        frames.push((bytes, ext));
+    }
+    Ok(frames)
+}
+
 fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<String, String> {
     let p = req.provider.as_str();
     if !valid(&req.model) || req.prompt.len() > 100_000 {
@@ -587,21 +625,8 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
     if !req.model.is_empty() {
         c.arg("--model").arg(req.model);
     }
-    if let Some(img) = req.image {
-        if p != "codex" || img.len() > 12_000_000 {
-            return Err("@onlyCodex".into());
-        }
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(img)
-            .map_err(|_| "@imageSize")?;
-        let ext = if bytes.starts_with(b"\x89PNG") {
-            "png"
-        } else if bytes.starts_with(b"\xff\xd8") {
-            "jpg"
-        } else {
-            return Err("@imageSize".into());
-        };
-        let file = dir.path().join(format!("image.{ext}"));
+    for (index, (bytes, ext)) in decode_images(&req.images, p)?.into_iter().enumerate() {
+        let file = dir.path().join(format!("image-{}.{ext}", index + 1));
         fs::write(&file, bytes).map_err(|_| "@error")?;
         c.arg("--image").arg(file);
     }
@@ -708,5 +733,36 @@ mod tests {
     fn flags() {
         assert!(!valid("--help"));
         assert!(valid("gpt-6.1-sol"));
+    }
+    fn b64(bytes: &[u8]) -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+    #[test]
+    fn decodes_image_frames() {
+        let png = b64(b"\x89PNG\r\n\x1a\nrest");
+        let jpg = b64(b"\xff\xd8\xffrest");
+        let frames = decode_images(&[png, jpg.clone()], "codex").unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].1, "png");
+        assert_eq!(frames[1].1, "jpg");
+        assert!(decode_images(&[], "claude").unwrap().is_empty());
+        assert_eq!(decode_images(&[jpg.clone()], "agy").unwrap_err(), "@onlyCodex");
+        assert_eq!(
+            decode_images(&vec![jpg.clone(); MAX_IMAGES + 1], "codex").unwrap_err(),
+            "@imageSize"
+        );
+        assert_eq!(
+            decode_images(&[b64(b"GIF89a")], "codex").unwrap_err(),
+            "@imageSize"
+        );
+        assert_eq!(
+            decode_images(&["not base64!".into()], "codex").unwrap_err(),
+            "@imageSize"
+        );
+        assert_eq!(
+            decode_images(&["A".repeat(MAX_IMAGE_CHARS + 1)], "codex").unwrap_err(),
+            "@imageSize"
+        );
     }
 }

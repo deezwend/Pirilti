@@ -11,7 +11,7 @@ Pirilti.exe dosyasını çalıştır. Pencereyi kapatsan bile uygulama bildirim 
 | Göster veya kapat | Alt + Q |
 | Soruyu gönder | Enter |
 | Yeni satır | Shift + Enter |
-| Görsel yapıştır (Codex) | Ctrl + V |
+| Görsel veya video yapıştır (Codex) | Ctrl + V |
 | Yanıttan sonra temizle | Ctrl + Enter |
 | Menüyü kapat veya soruyu silip gizle | Esc |
 
@@ -44,7 +44,13 @@ Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomati
 - Claude Code için yerel claude.exe ve oturum gerekir. Araçlar devre dışı bırakılarak tek seferlik print modu kullanılır.
 - Model menüsüne elle geçerli bir model kimliği de yazabilirsin. Erişimin ve kullanım ücretlerin seçtiğin hizmete bağlıdır.
 
-Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. Her istek yeni bir geçici dizinde başlar. Ekler yalnızca Codex ile PNG veya JPEG olarak en fazla 8 MB boyutunda kabul edilir. Gönderdiğin içerik ilgili sağlayıcının hizmetine gider. CLI ve hizmet kendi kayıtlarını tutabilir. İptal, sunucuya ulaşmış bir isteğin ücretini geri almaz. Araç sınırlamaları tam bir güvenlik yalıtımı sağlamaz.
+Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. Her istek yeni bir geçici dizinde başlar. Ekler yalnızca Codex ile kabul edilir: PNG veya JPEG görseller en fazla 8 MB, videolar en fazla 100 MB olabilir. Gönderdiğin içerik ilgili sağlayıcının hizmetine gider. CLI ve hizmet kendi kayıtlarını tutabilir. İptal, sunucuya ulaşmış bir isteğin ücretini geri almaz. Araç sınırlamaları tam bir güvenlik yalıtımı sağlamaz.
+
+## Görsel ve video
+
+Görsel ve video ekleri yalnızca ChatGPT (Codex) seçiliyken kullanılabilir. Görsel için PNG veya JPEG dosyası seçebilir ya da Ctrl + V ile yapıştırabilirsin; dosya en fazla 8 MB olabilir. Video için MP4, WebM veya MOV dosyası seçebilirsin; dosya en fazla 100 MB olabilir.
+
+Pırıltı videoyu yüklemez. Video cihazında çözülür, süresine eşit aralıklarla en fazla 6 kare çıkarılır ve bu kareler JPEG görsel olarak Codex'e gönderilir. Çok kısa videolarda daha az kare gönderilir. WebView2'nin çözemediği bir video seçilirse ekleme başarısız olur.
 
 ## Hesap, kota ve güven
 

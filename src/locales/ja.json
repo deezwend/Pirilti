@@ -22,8 +22,12 @@
   "keys": "Enter で送信、Shift + Enter で改行、Esc で質問と回答を消去します。サービス側に履歴が残る場合があります。",
   "ask": "何を知りたいですか？",
   "imageAsk": "この画像について質問…",
+  "videoAsk": "この動画について質問する…",
   "image": "画像を追加",
+  "video": "動画を追加",
+  "attach": "画像または動画を追加",
   "remove": "画像を削除",
+  "removeVideo": "動画を削除",
   "thinking": "考え中…",
   "provider": "AI サービスを選択",
   "model": "モデルを選択",
@@ -57,7 +61,9 @@
   "badShortcut": "別のショートカットを選んでください。",
   "fallback": "新しいショートカット",
   "imageSize": "8 MB 以下の PNG または JPG を選択してください。",
-  "onlyCodex": "画像を添付するには ChatGPT を選択してください。",
+  "videoSize": "100 MB 以下の MP4、WebM、MOV を選択してください。",
+  "videoError": "動画を開けませんでした。別のファイルを試してください。",
+  "onlyCodex": "画像や動画を添付するには ChatGPT を選択してください。",
   "copyError": "コピーできません。テキストを選択して Ctrl + C を押してください。",
   "error": "アカウントとモデルを確認してください。",
   "timeout": "タイムアウトしました。もう一度お試しください。",
@@ -71,5 +77,6 @@
   "day": "日次",
   "open": "Pırıltı を開く",
   "quit": "終了",
-  "describe": "この画像を説明してください。"
+  "describe": "この画像を説明してください。",
+  "describeVideo": "この動画を説明して。"
 }

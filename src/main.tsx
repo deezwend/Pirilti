@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, ImagePlus, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
+import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import '@fontsource-variable/manrope'
@@ -15,6 +15,7 @@ import './style.css'
 import {QuotaRows,useQuotas} from './quotas'
 
 import {automaticEffort,levels,useModels,type Provider,type Model} from './models'
+import {formatDuration,MAX_IMAGE_BYTES,MAX_VIDEO_BYTES,mediaKind,readImage,readVideo,type Attachment} from './media'
 type Panel = 'language'|'settings'|'provider'|'models'|'effort'|null
 const names = {codex:'ChatGPT',agy:'Gemini',claude:'Claude'}
 const tools = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}
@@ -226,7 +227,9 @@ function App({system}:{system:Lang}){
  const [busy,setBusy]=useState(false)
  const [copied,setCopied]=useState(false)
  const [error,setError]=useState('')
- const [image,setImage]=useState<string|null>(null)
+ const [attachment,setAttachment]=useState<Attachment|null>(null)
+ const [preparing,setPreparing]=useState(false)
+ const reading=useRef(false)
  const input=useRef<HTMLTextAreaElement>(null)
  const card=useRef<HTMLDivElement>(null)
  const picker=useRef<HTMLInputElement>(null)
@@ -239,10 +242,12 @@ function App({system}:{system:Lang}){
     setBusy(false)
  }
  function reset(){
-    stop();generation.current++;setText('');setAnswer('');setImage(null);setError('');setPanel(null);setCopied(false)
+    stop();generation.current++;setText('');setAnswer('');setAttachment(null);setError('');setPanel(null);setCopied(false)
     requestAnimationFrame(focus)
  }
  function changeProvider(p:Provider){
+    if(reading.current){generation.current++;reading.current=false;setPreparing(false)}
+    setAttachment(null)
     setProvider(p);save('provider',p);setModel(pref(p));setPanel(null);setError('');focus()
  }
  async function bind(key:string){
@@ -300,23 +305,37 @@ function App({system}:{system:Lang}){
    window.addEventListener('keydown',handle)
    return()=>window.removeEventListener('keydown',handle)
  },[panel,answer,busy])
- function attach(file?:File){
-   if(!file||busy||provider!=='codex')return
-   if(!['image/png','image/jpeg'].includes(file.type)||file.size>8388608){setError(t.imageSize);return}
+ async function attach(file?:File){
+   if(!file||busy||reading.current)return
+   const kind=mediaKind(file)
+   if(!kind){setError(t.imageSize);return}
+   if(provider!=='codex'){setError(t.onlyCodex);return}
+   if(kind==='image'&&file.size>MAX_IMAGE_BYTES){setError(t.imageSize);return}
+   if(kind==='video'&&file.size>MAX_VIDEO_BYTES){setError(t.videoSize);return}
    const id=++generation.current
-   const reader=new FileReader()
-   reader.onload=()=>{if(id===generation.current){setImage(String(reader.result));setError('');focus()}}
-   reader.readAsDataURL(file)
+   reading.current=true;setPreparing(true)
+   try{
+     if(kind==='image'){
+       const data=await readImage(file)
+       if(id===generation.current){setAttachment({kind,name:file.name,preview:data,frames:[data],duration:0});setError('')}
+     }else{
+       const {frames,duration}=await readVideo(file)
+       if(id===generation.current&&frames.length){
+         setAttachment({kind,name:file.name,preview:frames[0],frames,duration});setError('')
+       }
+     }
+   }catch{setError(kind==='video'?t.videoError:t.imageSize)}
+   finally{reading.current=false;setPreparing(false);if(id===generation.current)focus()}
  }
  async function send(){
-    if(current.current!==null||(!text.trim()&&!image)||!installed.includes(provider))return
+    if(current.current!==null||preparing||(!text.trim()&&!attachment)||!installed.includes(provider))return
     const id=freshId()
     current.current=id
     setBusy(true);setPanel(null);setCopied(false);setAnswer('');setError('')
     const output=new Channel<string>()
     output.onmessage=s=>{if(current.current===id)setAnswer(s)}
     try{
-      const result=await invoke<string>('ask',{req:{id,provider,model,effort:provider==='agy'?'':effort,prompt:text.trim()||t.describe,image:image?.split(',')[1]??null},output})
+      const result=await invoke<string>('ask',{req:{id,provider,model,effort:provider==='agy'?'':effort,prompt:text.trim()||(attachment?.kind==='video'?t.describeVideo:t.describe),images:attachment?attachment.frames.map(f=>f.split(',')[1]):[]},output})
       if(current.current===id)setAnswer(result)
     }catch(e){if(current.current===id){
         const message=String(e)
@@ -388,10 +407,14 @@ function App({system}:{system:Lang}){
      <p>{t.keys}</p>
    </section>:<>
     <div className="compose" onClick={()=>{setPanel(null);focus()}}>
-      {image&&<div className="preview"><img src={image} alt={t.image}/>{!result&&<button className="icon" aria-label={t.remove} data-tip={t.remove} onClick={()=>setImage(null)}><X/></button>}</div>}
-      <textarea dir="auto" autoFocus spellCheck={false} aria-label={t.ask} rows={1} ref={input} placeholder={image?t.imageAsk:t.ask} value={text} readOnly={result} maxLength={22000}
+      {attachment&&<div className={'preview '+attachment.kind}>
+        <img src={attachment.preview} alt={attachment.kind==='video'?attachment.name:t.image}/>
+        {attachment.kind==='video'&&attachment.duration>0&&<span className="duration">{formatDuration(attachment.duration)}</span>}
+        {!result&&<button className="icon" aria-label={attachment.kind==='video'?t.removeVideo:t.remove} data-tip={attachment.kind==='video'?t.removeVideo:t.remove} onClick={()=>setAttachment(null)}><X/></button>}
+      </div>}
+      <textarea dir="auto" autoFocus spellCheck={false} aria-label={t.ask} rows={1} ref={input} placeholder={preparing?t.loading:attachment?(attachment.kind==='video'?t.videoAsk:t.imageAsk):t.ask} value={text} readOnly={result} maxLength={22000}
        onChange={e=>setText(e.target.value)}
-       onPaste={e=>{const f=e.clipboardData.files[0];if(f&&!result){e.preventDefault();if(provider!=='codex')setError(t.onlyCodex);else attach(f)}}}
+       onPaste={e=>{const f=e.clipboardData.files[0];if(f&&!result){e.preventDefault();void attach(f)}}}
        onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&!result){e.preventDefault();void send()}}}/>
     </div>
     {result&&<section className="response">
@@ -399,10 +422,10 @@ function App({system}:{system:Lang}){
     </section>}
     <footer>
      {!result&&provider==='codex'&&<>
-       <input ref={picker} type="file" hidden accept="image/png,image/jpeg" onChange={e=>{attach(e.target.files?.[0]);e.target.value=''}}/>
-       <button className="icon add" data-tip={t.image+' · Ctrl + V'} aria-label={t.image} onClick={()=>picker.current?.click()}><ImagePlus/></button><div className="divider"/>
+       <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
+       <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
      </>}
-     <button data-tip={image?t.remove:t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||!!image} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!image&&<ChevronDown className="caret"/>}</button>
+     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||preparing||!!attachment} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'model '+(panel==='models'?'selected':'')} onClick={()=>toggle('models')} data-tip={!model&&defaultName?t.default+' · '+defaultName:t.model}><span>{modelName}</span><ChevronDown className="caret"/></button>}
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
@@ -412,10 +435,10 @@ function App({system}:{system:Lang}){
        <button className="icon" aria-label={t.retry} data-tip={t.retry} onClick={()=>void send()}><RotateCcw/></button>
        <button className="pill" data-tip={t.copy} onClick={async()=>{try{await navigator.clipboard.writeText(answer);setCopied(true);setTimeout(()=>setCopied(false),1800)}catch{setError(t.copyError)}}}>{copied?<Check/>:<Copy/>}{copied?t.copied:t.copy}</button>
        <button className="send new" data-tip={t.newQuestion+' · Ctrl + Enter'} onClick={reset}><Plus/>{t.newQuestion}</button>
-     </>:<button className="send" aria-label={t.send} data-tip={!installed.includes(provider)?t.provider:!text.trim()&&!image?t.ask:t.send+' · Enter'} disabled={(!text.trim()&&!image)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
+     </>:<button className="send" aria-label={t.send} data-tip={!installed.includes(provider)?t.provider:!text.trim()&&!attachment?t.ask:t.send+' · Enter'} disabled={preparing||(!text.trim()&&!attachment)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
     </footer>
     {panel==='provider'&&<section className="menu">
-      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
+      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)||preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
         {showQuotas&&installed.includes(p)&&<QuotaRows locale={locale} entry={quotas[p]}/>}</div>)}
       <p className="usage">{t.cost}</p>
     </section>}

@@ -22,8 +22,12 @@
   "keys": "按 Enter 发送，Shift + Enter 换行，Esc 清除问题和回答。服务商可能保留历史记录。",
   "ask": "想问点什么？",
   "imageAsk": "关于这张图片，你想问什么？",
+  "videoAsk": "就这个视频提问…",
   "image": "添加图片",
+  "video": "添加视频",
+  "attach": "添加图片或视频",
   "remove": "移除图片",
+  "removeVideo": "移除视频",
   "thinking": "思考中…",
   "provider": "选择 AI 服务",
   "model": "选择模型",
@@ -57,7 +61,9 @@
   "badShortcut": "该快捷键不可用，请更换。",
   "fallback": "新快捷键",
   "imageSize": "请选择不超过 8 MB 的 PNG 或 JPG。",
-  "onlyCodex": "请切换到 ChatGPT 添加图片。",
+  "videoSize": "请选择不超过 100 MB 的 MP4、WebM 或 MOV。",
+  "videoError": "无法打开视频。请换一个文件试试。",
+  "onlyCodex": "选择 ChatGPT 以添加图片或视频。",
   "copyError": "复制失败。请选择文本并按 Ctrl + C。",
   "error": "请求失败，请检查登录状态和模型。",
   "timeout": "响应超时，请重试。",
@@ -71,5 +77,6 @@
   "day": "每天",
   "open": "打开 Pırıltı",
   "quit": "退出",
-  "describe": "请描述这张图片。"
+  "describe": "请描述这张图片。",
+  "describeVideo": "描述这个视频。"
 }

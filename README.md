@@ -15,7 +15,7 @@ Pirilti.exe dosyasını çalıştır. Pencereyi kapatsan bile uygulama bildirim 
 | Yanıttan sonra temizle | Ctrl + Enter |
 | Menüyü kapat veya soruyu silip gizle | Esc |
 
-Kısayol başka bir uygulamadaysa ilk uygun kombinasyon seçilir. Ayarlar bölümünde Kısayol düğmesine tıkla ve yeni tuşlara bas. Ctrl, Alt veya Win ile bir tuşu birlikte kullanabilir, Shift ekleyebilir ya da tek başına bir işlev tuşu seçebilirsin. Esc kaydı iptal eder. Pırıltı görünürken başka bir uygulama odakta olsa bile kısayol pencereyi kapatır. Tekrar bastığında pencere açılır. Üst kenardan tutarak pencereyi taşıyabilirsin. Sistem tepsisindeki simgeye tıklayarak da açabilirsin.
+Kısayol başka bir uygulamadaysa ilk uygun kombinasyon seçilir. Ayarlar bölümünde Kısayol düğmesine tıkla ve yeni tuşlara bas. Ctrl, Alt veya Win ile bir tuşu birlikte kullanabilir, Shift ekleyebilir ya da tek başına bir işlev tuşu seçebilirsin. Esc kaydı iptal eder. Pırıltı görünürken başka bir uygulama odakta olsa bile kısayol pencereyi kapatır. Tekrar bastığında pencere açılır. Pencere açıkken uygulama dışındaki boş bir yere tıklamak da pencereyi kapatır. Üst kenardan tutarak pencereyi taşıyabilirsin. Sistem tepsisindeki simgeye tıklayarak da açabilirsin.
 
 ## Karşılama mesajları
 

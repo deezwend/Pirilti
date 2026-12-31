@@ -438,6 +438,8 @@ function App({system}:{system:Lang}){
       void invoke('fit',{height})
     })
     observer.observe(card.current!)
+    const released=()=>{void invoke('file_dialog',{open:false}).catch(()=>{})}
+    window.addEventListener('focus',released)
     void (async()=>{
        await Promise.all(handlers)
        const {ready:found,blocked}=await reloadInstalled()
@@ -454,7 +456,7 @@ function App({system}:{system:Lang}){
        await invoke('ready')
        setStartup(await invoke<boolean>('startup').catch(()=>false))
     })().catch(e=>{setError(String(e));void invoke('ready')})
-    return ()=>{observer.disconnect();handlers.forEach(async h=>(await h)())}
+    return ()=>{observer.disconnect();window.removeEventListener('focus',released);handlers.forEach(async h=>(await h)())}
  },[])
  useLayoutEffect(()=>{
     const t=input.current
@@ -492,6 +494,11 @@ function App({system}:{system:Lang}){
    window.addEventListener('keydown',handle)
    return()=>window.removeEventListener('keydown',handle)
  },[panel,answer,busy])
+ async function openPicker(){
+    try{await invoke('file_dialog',{open:true})}
+    catch(e){setError(String(e));return}
+    picker.current?.click()
+ }
  async function attach(file?:File){
    if(!file||busy||reading.current)return
    const kind=mediaKind(file)
@@ -655,8 +662,8 @@ function App({system}:{system:Lang}){
     </section>}
     <footer>
      {!result&&vision&&<>
-       <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
-       <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
+       <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void invoke('file_dialog',{open:false}).catch(()=>{});void attach(e.target.files?.[0]);e.target.value=''}}/>
+       <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>void openPicker()}><Paperclip/></button><div className="divider"/>
      </>}
      <button data-tip={t.provider+' · '+t.model} className={'picker '+(panel==='picker'?'selected':'')} disabled={result||preparing} onClick={()=>toggle('picker')}><SymbolIcon id={provider} model={brandText}/><span className="pick-text"><span className="pick-provider">{providerName(provider)}</span>{!result&&<><span className="pick-sep">·</span><span className="pick-model">{modelName}</span></>}</span>{!result&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}

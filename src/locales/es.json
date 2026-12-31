@@ -87,6 +87,7 @@
   "provider": "Elegir servicio de IA",
   "model": "Elegir modelo",
   "effort": "Nivel de razonamiento",
+  "effortSlider": "Control deslizante del nivel de razonamiento",
   "auto": "Auto",
   "none": "Desactivado",
   "minimal": "Mínimo",

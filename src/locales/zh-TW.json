@@ -87,6 +87,7 @@
   "provider": "選擇 AI 服務",
   "model": "選擇模型",
   "effort": "推理強度",
+  "effortSlider": "推理強度滑桿",
   "auto": "自動",
   "none": "關閉",
   "minimal": "最低",

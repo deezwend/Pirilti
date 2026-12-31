@@ -87,6 +87,7 @@
   "provider": "KI-Dienst wählen",
   "model": "Modell wählen",
   "effort": "Denkaufwand",
+  "effortSlider": "Denkaufwand als Schieberegler",
   "auto": "Auto",
   "none": "Aus",
   "minimal": "Minimal",

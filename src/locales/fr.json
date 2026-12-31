@@ -87,6 +87,7 @@
   "provider": "Choisir le service IA",
   "model": "Choisir le modèle",
   "effort": "Effort de réflexion",
+  "effortSlider": "Curseur d’effort de réflexion",
   "auto": "Auto",
   "none": "Désactivé",
   "minimal": "Minimal",

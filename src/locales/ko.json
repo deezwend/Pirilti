@@ -87,6 +87,7 @@
   "provider": "AI 서비스 선택",
   "model": "모델 선택",
   "effort": "추론 수준",
+  "effortSlider": "추론 수준 슬라이더",
   "auto": "자동",
   "none": "끄기",
   "minimal": "최소",

@@ -87,6 +87,7 @@
   "provider": "Wybierz usługę AI",
   "model": "Wybierz model",
   "effort": "Poziom rozumowania",
+  "effortSlider": "Suwak poziomu rozumowania",
   "auto": "Auto",
   "none": "Wył.",
   "minimal": "Minimalny",

@@ -51,6 +51,8 @@ Kurulu hizmetlerin model listeleri açılışta arka planda yenilenir. Son başa
 
 Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomatik seçeneği hizmetin kendi ayarını kullanır. Gemini’de aynı modelin farklı düzeyleri tek satırda toplanır. İlk seçimde varsa Orta kullanılır. Düzeyi değiştirdiğinde uygulama ilgili Antigravity model kimliğini seçer. Daha önce seçtiğin düzey her model için ayrı hatırlanır. API sağlayıcılarında düşünme desteği olan modeller için Düşük, Orta ve Yüksek düzeyleri `reasoning_effort` alanıyla gönderilir; sunucu bu alanı reddederse istek alan olmadan bir kez yinelenir.
 
+**Ayarlar → Kaydırmalı düşünme düzeyi** açıldığında düzeyler liste yerine noktalı bir kaydırıcıyla seçilir. Otomatik ilk duraktır; sağ üstteki düğmeyle de otomatiğe dönülebilir. Kaydırıcı yalnızca modelin desteklediği düzeyleri gösterir, en yüksek düzey Maksimum, Ultra veya Sürekli ise sağdaki ∞ düğmesi o düzeye götürür. Ayar kapalıyken klasik liste kullanılır.
+
 ## Web'de arama
 
 Alt çubukta gönder düğmesinin yanındaki simgeye tıkla. İlk açılışta **Otomatik** seçilidir. Düğmede bu modda dünya, **Kapalı** modunda kilitli dünya, **Detaylı araştırma** modunda teleskop görünür. Tercihin cihazda saklanır ve Codex, Antigravity ve Claude Code için geçerlidir. API sağlayıcılarında web araması kullanılmaz ve bu düğme gizlenir. Menüde yukarı ve aşağı oklarla gezinebilir, Enter ile seçim yapabilirsin.

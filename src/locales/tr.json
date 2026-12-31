@@ -130,6 +130,7 @@
   "provider": "Yapay zekâ hizmetini seç",
   "model": "Model seç",
   "effort": "Düşünme düzeyi",
+  "effortSlider": "Kaydırmalı düşünme düzeyi",
   "auto": "Otomatik",
   "none": "Kapalı",
   "minimal": "En az",

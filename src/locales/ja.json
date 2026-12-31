@@ -87,6 +87,7 @@
   "provider": "AI サービスを選択",
   "model": "モデルを選択",
   "effort": "推論レベル",
+  "effortSlider": "推論レベルのスライダー",
   "auto": "自動",
   "none": "オフ",
   "minimal": "最小",

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle, Globe, GlobeLock, Telescope, ArrowUpRight, UserRound, MessageCircle, Trash2, KeyRound, Sparkles } from 'lucide-react'
+import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle, Globe, GlobeLock, Telescope, ArrowUpRight, UserRound, MessageCircle, Trash2, KeyRound, Sparkles, Infinity as InfinityIcon } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import '@fontsource-variable/manrope'
@@ -262,10 +262,50 @@ function useQuestionHint(t:Locale['t'],mode:WebMode,active:boolean){
  return {text:hints[index%count],fading:active&&fading,next,first:()=>setIndex(0),onOpen,onHide:()=>setHidden(true)}
 }
 
+function EffortSlider({choices,effort,automaticText,autoLabel,modelName,canAuto,t,levelName,select,reset}:{
+ choices:string[],effort:string,automaticText:string,autoLabel:string|null,modelName:string,canAuto:boolean,
+ t:Locale['t'],levelName:(id:string)=>string|undefined,select:(level:string)=>void,reset:()=>void
+}){
+ if(!choices.length)return null
+ const stops=canAuto?['',...choices]:choices
+ const label=(level:string)=>levelName(level)||level
+ const current=effort?label(effort):automaticText
+ const index=Math.max(0,stops.indexOf(effort))
+ const top=choices[choices.length-1]
+ const topLabel=label(top)
+ const showMax=choices.length>1&&['max','ultra','persistent'].includes(top)
+ const fill=stops.length>1?index/(stops.length-1)*100:0
+ return <section className="menu reasoning-slider" aria-label={t.effort}>
+   <div className="effort-head">
+     <div className="effort-heading">
+       <strong>{current}</strong>
+       <small><bdi>{modelName}</bdi></small>
+     </div>
+     {canAuto&&<button className="effort-reset" aria-label={t.auto} data-tip={t.auto+(autoLabel?' · '+autoLabel:'')} onClick={reset}><RotateCcw/></button>}
+   </div>
+   {stops.length>1?<div className="effort-row">
+     <div className="effort-track" style={{'--fill':fill+'%'} as CSSProperties}>
+       <div className="effort-dots" aria-hidden="true">
+         {stops.map((level,i)=><span key={level||'auto'} className={i===index?'active':''}/>)}
+       </div>
+       <input autoFocus type="range" min={0} max={stops.length-1} step={1} value={index}
+         aria-label={t.effort} aria-valuetext={current}
+         onChange={e=>select(stops[+e.target.value])}/>
+     </div>
+     {showMax&&<button className="effort-max" aria-label={topLabel} data-tip={t.effort+' · '+topLabel} onClick={()=>select(top)}><InfinityIcon/></button>}
+   </div>:<button className="effort-single" aria-pressed={effort===choices[0]} onClick={()=>select(choices[0])}>
+     <span>{label(choices[0])}</span>{effort===choices[0]&&<Check/>}
+   </button>}
+ </section>
+}
+
 function App({system}:{system:Lang}){
  const locale=useLanguage(system)
  const {t,lang,choice,select}=locale
- const levelName=(id:string)=>Object.hasOwn(levels,id)?t[id as keyof typeof t]:undefined
+ const levelName=(id:string)=>{
+   const value=Object.hasOwn(levels,id)?t[id as keyof typeof t]:undefined
+   return typeof value==='string'?value:undefined
+ }
  const [provider,setProvider]=useState<Provider>(pref('provider','codex') as Provider)
  const [blocked,setBlocked]=useState<Provider[]>([])
  const [installed,setInstalled]=useState<Provider[]>([])
@@ -303,6 +343,7 @@ function App({system}:{system:Lang}){
  const WebIcon=webIcons[web]
  const [showGreetings,setShowGreetings]=useState(()=>pref('showGreetings','on')==='on')
  const [showQuotas,setShowQuotas]=useState(()=>pref('showQuotas','on')==='on')
+ const [effortSlider,setEffortSlider]=useState(()=>pref('effortSlider','off')==='on')
  const quotas=useQuotas(installed.filter(isCli),showQuotas&&panel==='picker')
  const {models,loading,defaults}=useModels(installed,provider,panel==='picker'||panel==='effort')
  const apiProviders=installed.filter(p=>!isCli(p))
@@ -318,10 +359,11 @@ function App({system}:{system:Lang}){
  const choices=selected?.levels??commonLevels
  const variant=selected?.levels.find(k=>selected.variants[k]===model)
  const effortKey='effort:'+provider+':'+(selected?.id??model)
- const saved=pref(effortKey)
+ const [effortSaved,setEffortSaved]=useState<Record<string,string>>({})
+ const saved=Object.hasOwn(effortSaved,effortKey)?effortSaved[effortKey]:pref(effortKey)
  const effort=variant||(choices.includes(saved)?saved:'')
  const autoLevel=automaticEffort(provider,models,model,defaultName)
- const autoLabel=autoLevel&&Object.hasOwn(levels,autoLevel)?levelName(autoLevel):null
+ const autoLabel=(autoLevel&&Object.hasOwn(levels,autoLevel)?levelName(autoLevel):null)??null
  const automaticText=autoLabel?t.auto+' · '+autoLabel:t.auto
  const [hotkey,setHotkey]=useState(pref('hotkey','Alt+Q'))
  const [systemLight,setSystemLight]=useState(()=>matchMedia('(prefers-color-scheme: light)').matches)
@@ -572,9 +614,19 @@ function App({system}:{system:Lang}){
    const remembered=pref('effort:'+provider+':'+m.id)
    choose(ids.find(id=>id===search)||ids.find(id=>id===model)||m.variants[remembered]||m.variants.medium||ids[0]||m.id)
  }
- function chooseEffort(level:string){
+ function storeEffort(level:string){
    save(effortKey,level)
+   setEffortSaved(prev=>({...prev,[effortKey]:level}))
+ }
+ function chooseEffort(level:string){
+   storeEffort(level)
    choose(selected?.variants[level]||model)
+ }
+ function selectEffort(level:string){
+   storeEffort(level)
+   if(provider!=='agy'||!level)return
+   const next=selected?.variants[level]
+   if(next&&next!==model){save(provider,next);setModel(next)}
  }
  return <div ref={card} className={'card '+(theme==='system'?(systemLight?'light':'dark'):theme)}
    style={{'--opacity':transparent?1-transparency/100:1} as CSSProperties}>
@@ -623,6 +675,9 @@ function App({system}:{system:Lang}){
          save('transparent',transparent?'off':'on');setTransparent(!transparent)
        }}><span/></button>
      </div>
+     <label><Brain/>{t.effortSlider}<button className="switch" role="switch" aria-label={t.effortSlider} aria-checked={effortSlider}
+       data-tip={t.effortSlider}
+       onClick={()=>{save('effortSlider',effortSlider?'off':'on');setEffortSlider(!effortSlider)}}><span/></button></label>
      <label><MessageCircle/>{t.greetings}<button className="switch" role="switch" aria-label={t.greetings} aria-checked={showGreetings}
        data-tip={t.greetings}
        onClick={()=>{save('showGreetings',showGreetings?'off':'on');setShowGreetings(!showGreetings)}}><span/></button></label>
@@ -785,14 +840,17 @@ function App({system}:{system:Lang}){
         </div>
       </form>
     </section>}
-    {panel==='effort'&&<section className="menu reasoning">
-      <div className="list">
-        {(variant?choices:['',...choices]).map(level=>
-          <button key={level} data-tip={level?t.effort+' · '+levelName(level):t.default} onClick={()=>chooseEffort(level)}>
-            {levelName(level)||t.auto}{!level&&<small className="default-info">{autoLabel||t.unknownLevel}</small>}<div className="space"/>{level===effort&&<Check/>}
-          </button>)}
-      </div>
-    </section>}
+    {panel==='effort'&&(effortSlider
+      ?<EffortSlider choices={choices} effort={effort} automaticText={automaticText} autoLabel={autoLabel}
+        modelName={modelName} canAuto={!variant} t={t} levelName={levelName} select={selectEffort} reset={()=>selectEffort('')}/>
+      :<section className="menu reasoning">
+        <div className="list">
+          {(variant?choices:['',...choices]).map(level=>
+            <button key={level} data-tip={level?t.effort+' · '+levelName(level):t.default} onClick={()=>chooseEffort(level)}>
+              {levelName(level)||t.auto}{!level&&<small className="default-info">{autoLabel||t.unknownLevel}</small>}<div className="space"/>{level===effort&&<Check/>}
+            </button>)}
+        </div>
+      </section>)}
    </>}
    <Tooltip/>
    {error&&<aside role="alert"><AlertCircle/>{error}<button className="icon" aria-label={t.close} data-tip={t.close} onClick={()=>setError('')}><X/></button></aside>}

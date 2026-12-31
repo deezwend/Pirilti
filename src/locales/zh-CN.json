@@ -87,6 +87,7 @@
   "provider": "选择 AI 服务",
   "model": "选择模型",
   "effort": "推理强度",
+  "effortSlider": "推理强度滑块",
   "auto": "自动",
   "none": "关闭",
   "minimal": "最低",

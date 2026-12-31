@@ -87,6 +87,7 @@
   "provider": "Scegli servizio IA",
   "model": "Scegli modello",
   "effort": "Livello di ragionamento",
+  "effortSlider": "Cursore del livello di ragionamento",
   "auto": "Auto",
   "none": "Disattivato",
   "minimal": "Minimo",

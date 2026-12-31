@@ -87,6 +87,7 @@
   "provider": "Choose AI service",
   "model": "Choose model",
   "effort": "Reasoning effort",
+  "effortSlider": "Reasoning effort slider",
   "auto": "Auto",
   "none": "Off",
   "minimal": "Minimal",

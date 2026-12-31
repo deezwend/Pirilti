@@ -45,6 +45,8 @@ ChatGPT (Codex), Gemini (Antigravity), Claude (Claude Code) ve popüler API sağ
 
 ## Model ve düşünme düzeyi
 
+Alt çubuktaki düğme seçili hizmeti ve modeli birlikte gösterir; tıklayınca tek panel açılır. Panelin üstündeki sekmelerden hizmet, altındaki arama alanı ve listeden o hizmetin modeli seçilir. Sekme değiştirmek model listesini o hizmete göre yeniler, seçim yapınca panel kapanır.
+
 Kurulu hizmetlerin model listeleri açılışta arka planda yenilenir. Son başarılı liste cihazda saklanır. Menü tekrar açıldığında liste beş dakikadan eskiyse yenilenir.
 
 Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomatik seçeneği hizmetin kendi ayarını kullanır. Gemini’de aynı modelin farklı düzeyleri tek satırda toplanır. İlk seçimde varsa Orta kullanılır. Düzeyi değiştirdiğinde uygulama ilgili Antigravity model kimliğini seçer. Daha önce seçtiğin düzey her model için ayrı hatırlanır. API sağlayıcılarında düşünme desteği olan modeller için Düşük, Orta ve Yüksek düzeyleri `reasoning_effort` alanıyla gönderilir; sunucu bu alanı reddederse istek alan olmadan bir kez yinelenir.
@@ -73,7 +75,7 @@ Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. H
 
 ### API sağlayıcıları
 
-Hizmet menüsündeki **Sağlayıcı ekle** satırından models.dev kataloğunu arayıp bir sağlayıcı seçebilirsin. Katalog 24 saatte bir yenilenir, indirilemezse son kaydedilen kopya kullanılır. Katalogda yalnızca OpenAI uyumlu, metin üretebilen modeller listelenir; `openai`, `groq`, `mistral`, `xai`, `cerebras`, `togetherai`, `deepinfra`, `perplexity`, `cohere`, `google` ve `anthropic` gibi adres alanı boş bırakılan sağlayıcılar için bilinen uyumluluk adresleri kullanılır. Yerel sunucularda (örn. LM Studio, `127.0.0.1`) anahtar zorunlu değildir; gerekirse temel adres elle değiştirilebilir.
+Hizmet panelindeki **+** sekmesinden models.dev kataloğunu arayıp bir sağlayıcı seçebilirsin. Katalog 24 saatte bir yenilenir, indirilemezse son kaydedilen kopya kullanılır. Katalogda yalnızca OpenAI uyumlu, metin üretebilen modeller listelenir; `openai`, `groq`, `mistral`, `xai`, `cerebras`, `togetherai`, `deepinfra`, `perplexity`, `cohere`, `google` ve `anthropic` gibi adres alanı boş bırakılan sağlayıcılar için bilinen uyumluluk adresleri kullanılır. Yerel sunucularda (örn. LM Studio, `127.0.0.1`) anahtar zorunlu değildir; gerekirse temel adres elle değiştirilebilir.
 
 Uzak sağlayıcılar için yalnızca HTTPS adresleri kabul edilir; düz HTTP yalnızca `localhost` ve `127.0.0.1` gibi yerel adreslerde kullanılabilir. Sağlayıcı eklenirken onayladığın temel adres kaydedilir; katalog sonradan değişse bile anahtar bu sabitlenmiş adrese gönderilir. Kayıtlı bir sağlayıcının temel adresini değiştirmek istersen API anahtarını yeniden girmen gerekir; eski anahtar yeni adrese kendiliğinden gönderilmez. API anahtarı, onayladığın temel adresle birlikte Windows Kimlik Bilgileri Yöneticisi'ne yazılır ve web arayüzüne geri döndürülmez; uygulama dosyalarında veya localStorage'da tutulmaz. Kayıtlı anahtarın bağlı olduğu adres, kayıtlı temel adresle eşleşmezse istek gönderilmez ve anahtarı yeniden girmen istenir. Anahtar ve adres birlikte kaydedilir; adres dosyasına yazma başarısız olursa anahtar önceki değerine geri alınır. Anahtar kaldırılırken Windows'un döndürdüğü hata denetlenir; silme başarısız olursa sağlayıcı kaydı korunur. Sağlayıcı eklemek ve kaldırmak için aynı ekrandaki düğmeler kullanılır. İstekler Rust tarafında, sağlayıcının `/chat/completions` uç noktasına doğrudan gönderilir; yanıt parçalar halinde akıtılır. Durdur düğmesi ve otomatik zaman aşımı hem gönderilmemiş isteği iptal eder hem de başlamış bağlantıyı kapatır; yarım kalan yanıt başarı sayılmaz. API sağlayıcılarında kota göstergesi bulunmaz ve web araması kullanılmaz.
 
@@ -99,7 +101,7 @@ Pırıltı her CLI başlatmasından önce Windows Authenticode imzasını ve imz
 
 Ayarlar’daki **Kullanım limitlerini göster** seçeneği varsayılan olarak açıktır. Kapattığında kota göstergeleri gizlenir ve yeni kota sorgusu yapılmaz. Tercihin cihazda saklanır.
 
-Bu seçenek açıkken hizmet menüsü açıldığında Pırıltı, doğrulanmış araçlardan kalan yüzdeleri ve varsa yenilenme tarihlerini alır. Tarihler cihazın yerel saatine göredir. Sonuçlar yalnızca bellekte önbelleğe alınır. Menüyü beş dakika sonra yeniden açınca veriler yenilenir. Hesap değişikliğinde eski değerler bu süre içinde görünebilir. Kota için modele soru gönderilmez.
+Bu seçenek açıkken hizmet paneli açıldığında Pırıltı, doğrulanmış araçlardan kalan yüzdeleri ve varsa yenilenme tarihlerini alır; kota satırları panelde seçili hizmetin altında görünür. Tarihler cihazın yerel saatine göredir. Sonuçlar yalnızca bellekte önbelleğe alınır. Menüyü beş dakika sonra yeniden açınca veriler yenilenir. Hesap değişikliğinde eski değerler bu süre içinde görünebilir. Kota için modele soru gönderilmez.
 
 - Codex, app-server üzerinden `account/rateLimits/read` yanıtını kullanır.
 - Antigravity, `agy usage --json` çıktısını model gruplarına göre gösterir. API anahtarıyla açılan oturumlarda bu bilgi sunulmayabilir.

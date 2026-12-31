@@ -17,6 +17,18 @@ Pirilti.exe dosyasını çalıştır. Pencereyi kapatsan bile uygulama bildirim 
 
 Kısayol başka bir uygulamadaysa ilk uygun kombinasyon seçilir. Ayarlar bölümünde Kısayol düğmesine tıkla ve yeni tuşlara bas. Ctrl, Alt veya Win ile bir tuşu birlikte kullanabilir, Shift ekleyebilir ya da tek başına bir işlev tuşu seçebilirsin. Esc kaydı iptal eder. Pırıltı görünürken başka bir uygulama odakta olsa bile kısayol pencereyi kapatır. Tekrar bastığında pencere açılır. Üst kenardan tutarak pencereyi taşıyabilirsin. Sistem tepsisindeki simgeye tıklayarak da açabilirsin.
 
+## Karşılama mesajları
+
+**Ayarlar → Karşılama mesajları** varsayılan olarak açıktır. Kapattığında boş soru alanında yalnızca seçtiğin hizmete göre “ChatGPT'ye sor”, “Gemini'a sor” veya “Claude'a sor” görünür. Tercihin cihazda saklanır. Bu ayar modelin yanıtlarında sana isminle hitap etmesini etkilemez.
+
+Karşılama mesajları açıkken pencere her açıldığında seçili web arama moduna uygun rastgele bir öneri gösterilir. Kapalı modda yazma ve problem çözme, Otomatik modda genel sorular, Detaylı araştırma modunda ise araştırma ve kaynak karşılaştırma önerileri görürsün. Soru alanı boşken öneri metni 30 dakikada bir değişir. Yazmaya başladığında, görsel eklediğinde veya menü açtığında geçişler durur. Öneriler sorunun parçası olarak gönderilmez.
+
+Pırıltı her açılışta ve öneri değiştiğinde bilgisayarın yerel saatine göre selam verir. Türkçede 05.00’ten itibaren “Günaydın”, 12.00’den itibaren “İyi günler”, 18.00’den itibaren “İyi akşamlar”, 22.00’den itibaren “İyi geceler” görünür.
+
+## İsimle hitap
+
+**Ayarlar → Adın** alanına en fazla 32 karakterlik bir isim veya takma ad yazabilirsin. Tercih otomatik olarak cihazda kaydedilir. Önerilerde bu isim görünür. Pırıltı, ismi her soruyla birlikte seçilen hizmete iletir ve modelden sana bu isimle hitap etmesini ister. Sadece kod veya çeviri gibi belirli bir çıktı istediğinde model hitabı atlayabilir. Alanı temizlediğinde sonraki sorulara isim eklenmez.
+
 ## Dil
 
 İlk açılışta Windows görüntüleme dili kullanılır. Desteklenmeyen dillerde arayüz İngilizce açılır. **Ayarlar → Dil** menüsünden dilini değiştirebilir veya **Sistem** ile Windows diline dönebilirsin. Tercihin cihazda saklanır. Pırıltı her başlangıçta sistem dilini yeniden kontrol eder.
@@ -37,11 +49,23 @@ Kurulu hizmetlerin model listeleri açılışta arka planda yenilenir. Son başa
 
 Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomatik seçeneği hizmetin kendi ayarını kullanır. Gemini’de aynı modelin farklı düzeyleri tek satırda toplanır. İlk seçimde varsa Orta kullanılır. Düzeyi değiştirdiğinde uygulama ilgili Antigravity model kimliğini seçer. Daha önce seçtiğin düzey her model için ayrı hatırlanır.
 
+## Web'de arama
+
+Alt çubukta gönder düğmesinin yanındaki simgeye tıkla. İlk açılışta **Otomatik** seçilidir. Düğmede bu modda dünya, **Kapalı** modunda kilitli dünya, **Detaylı araştırma** modunda teleskop görünür. Tercihin cihazda saklanır ve üç hizmette de geçerlidir. Menüde yukarı ve aşağı oklarla gezinebilir, Enter ile seçim yapabilirsin.
+
+- **Kapalı** seçildiğinde modelden arama yapmadan yanıt vermesi istenir. Codex ve Claude Code'da web araçları kapatılır. Antigravity'de sıkı izinler korunur ve bir arama olayı algılanırsa istek durdurulur. Bu denetim arama sorgusunun gönderilmesini her zaman engelleyemez.
+- **Otomatik** seçildiğinde model güncel bilgi veya doğrulama gerektiren sorularda arama yapmaya karar verir.
+- **Detaylı araştırma** seçildiğinde modelden web'de arama yapması, birden çok kaynağı karşılaştırması ve bağlantılı bir yanıt hazırlaması istenir. Tamamlanmış bir web işlemi ve yanıtta bir web bağlantısı saptanamazsa uyarı gösterilir. Bu modda zaman aşımı sekiz dakika, diğer modlarda üç dakikadır.
+
+Arama durumu sağlayıcının bildirdiği işlemlere göre güncellenir. Kaynak bağlantıları tıklanınca varsayılan tarayıcında açılır. Bağlantıların içeriği ve iddiaları destekleyip desteklemediği ayrıca doğrulanmaz.
+
+Arama için seçtiğin hizmetin yerleşik araçları kullanılır. Arama sorguları hizmetin arama sağlayıcılarına iletilebilir. Özellikle detaylı araştırma daha uzun sürebilir ve ek kota tüketebilir. Kullanılabilirlik hesabına, modeline ve kurulu CLI sürümüne bağlıdır.
+
 ## Sağlayıcılar
 
-- Codex için güncel Codex CLI ve kayıtlı oturum gerekir. Varsayılan model CLI tarafından seçilir. Model listesi yerel Codex önbelleğinden okunur. Kullanıcı yapılandırması, kabuk ve kancalar devre dışı bırakılır. Salt okunur ve geçici oturum açılır. Son mesaj tamamlandığında görünür.
+- Codex için güncel Codex CLI ve kayıtlı oturum gerekir. Varsayılan modeli CLI seçer. Model listesi yerel Codex önbelleğinden okunur. Salt okunur ve geçici oturum açılır. Kabuk ve kancalar kapatılır.
 - Antigravity için agy.exe ve açık oturum gerekir. Model menüsü agy models çıktısını kullanır. Yanıt parçalar halinde gösterilir. Araç izinleri strict seçilir.
-- Claude Code için yerel claude.exe ve oturum gerekir. Araçlar devre dışı bırakılarak tek seferlik print modu kullanılır.
+- Claude Code için yerel claude.exe ve oturum gerekir. Tek seferlik print modu kullanılır. Arama açıkken yalnızca WebSearch ve WebFetch etkinleştirilir.
 - Model menüsüne elle geçerli bir model kimliği de yazabilirsin. Erişimin ve kullanım ücretlerin seçtiğin hizmete bağlıdır.
 
 Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. Her istek yeni bir geçici dizinde başlar. Ekler yalnızca Codex ile kabul edilir: PNG veya JPEG görseller en fazla 8 MB, videolar en fazla 100 MB olabilir. Gönderdiğin içerik ilgili sağlayıcının hizmetine gider. CLI ve hizmet kendi kayıtlarını tutabilir. İptal, sunucuya ulaşmış bir isteğin ücretini geri almaz. Araç sınırlamaları tam bir güvenlik yalıtımı sağlamaz.
@@ -51,6 +75,12 @@ Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. H
 Görsel ve video ekleri yalnızca ChatGPT (Codex) seçiliyken kullanılabilir. Görsel için PNG veya JPEG dosyası seçebilir ya da Ctrl + V ile yapıştırabilirsin; dosya en fazla 8 MB olabilir. Video için MP4, WebM veya MOV dosyası seçebilirsin; dosya en fazla 100 MB olabilir.
 
 Pırıltı videoyu yüklemez. Video cihazında çözülür, süresine eşit aralıklarla en fazla 6 kare çıkarılır ve bu kareler JPEG görsel olarak Codex'e gönderilir. Çok kısa videolarda daha az kare gönderilir. WebView2'nin çözemediği bir video seçilirse ekleme başarısız olur.
+
+### Codex ile daha hızlı yanıt
+
+Güncel bilgi gerektirmeyen metin sorularında **Web'de ara → Kapalı** seç. Uyumlu Codex sürümlerinde yanıt yazıldıkça görünür. Pırıltı, Codex imzasını yazmaya başladığında denetler. Bu modda ayrıca tek kullanımlık bir `app-server` süreci hazırlar. Taslak metin gönderilmez. Hazırlık, soruyu temizlediğinde veya kullanılmadan 60 saniye geçtiğinde sona erer.
+
+Pırıltı, soruyu iletmeden önce sunucunun araçsız, harici talimatları devralmayan geçici oturumu doğrulamasını bekler. Bu destek yoksa, görsel eklediysen veya arama açıksa kullanıcı yapılandırmasını yok sayan `codex exec` yolunu kullanır ve metni tamamlandığında gösterir. Soru gönderildikten sonra hata alınırsa otomatik olarak tekrar gönderilmez.
 
 ## Hesap, kota ve güven
 

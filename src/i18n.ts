@@ -64,6 +64,17 @@ export function useLanguage(system:Lang){
  return {lang,t,choice,select}
 }
 export type Locale=ReturnType<typeof useLanguage>
+export function addressHint(lang:Lang,name:string,hint:string,hour:number){
+ const t=packs[lang]
+ const greeting=hour<5||hour>=22?t.night:hour<12?t.morning:hour<18?t.afternoon:t.evening
+ if(lang==='ja')return (name?name+'さん、':'')+greeting+'。'+hint
+ if(lang==='ko')return (name?name+'님, ':'')+greeting+'! '+hint
+ if(lang==='zh-CN'||lang==='zh-TW')return (name?name+'，':'')+greeting+'！'+hint
+ if(lang==='ar')return greeting+(name?' يا '+name:'')+'، '+hint
+ const hello=greeting+(name?' '+name:'')
+ if(lang==='tr')return hello+', '+hint.replace(/^./u,start=>start.toLocaleLowerCase(lang))
+ return hello+'! '+hint
+}
 export function percent(lang:Lang,n:number){
  return new Intl.NumberFormat(lang,{style:'percent'}).format(n/100)
 }

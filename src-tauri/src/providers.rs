@@ -1,12 +1,17 @@
+pub mod quick;
 pub mod quota;
 mod trust;
+mod web;
 use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Write},
-    os::windows::{io::AsRawHandle, process::CommandExt},
+    os::windows::{
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -17,12 +22,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::ipc::Channel;
-use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE},
-    System::JobObjects::*,
-};
+use web::{SearchMode, Update};
+use windows_sys::Win32::System::JobObjects::*;
 
-const GUIDANCE:&str="Pırıltı adlı küçük bir soru-cevap penceresindesin. Yalnızca metinle cevapla. Araç, komut, dosya, tarayıcı veya eklenti kullanma. Kullanıcı başka bir dil istemedikçe sorunun dilinde yaz. Selamlama veya süreç anlatımı eklemeden doğrudan ve öz yanıtla.\n\n";
 fn home() -> PathBuf {
     PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
 }
@@ -201,7 +203,7 @@ pub async fn models(provider: String) -> Vec<Model> {
 }
 
 // A job keeps cancellation scoped to the process tree we created.
-struct Job(HANDLE);
+struct Job(OwnedHandle);
 impl Job {
     fn new() -> Result<Self, String> {
         unsafe {
@@ -209,7 +211,7 @@ impl Job {
             if h.is_null() {
                 return Err("@error".into());
             }
-            let job = Self(h);
+            let job = Self(OwnedHandle::from_raw_handle(h));
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             if SetInformationJobObject(
@@ -224,12 +226,15 @@ impl Job {
             Ok(job)
         }
     }
-}
-impl Drop for Job {
-    fn drop(&mut self) {
-        unsafe {
-            CloseHandle(self.0);
+
+    fn spawn(&self, cmd: &mut Command) -> Result<std::process::Child, String> {
+        let mut child = cmd.spawn().map_err(|e| format!("@error {e}"))?;
+        if unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), child.as_raw_handle()) } == 0 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("@error".into());
         }
+        Ok(child)
     }
 }
 
@@ -339,12 +344,7 @@ fn metadata(provider: &str, usage: bool) -> Option<Value> {
         messages.push(json!({"type":"control_request","request_id":"quota","request":{"subtype":"get_usage","skip_behaviors":true}}));
     }
     let job = Job::new().ok()?;
-    let mut child = cmd.spawn().ok()?;
-    if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as _) } == 0 {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    }
+    let mut child = job.spawn(&mut cmd).ok()?;
     let mut input = child.stdin.take()?;
     let output = child.stdout.take()?;
     for message in messages {
@@ -427,6 +427,8 @@ pub fn cancel(id: u32, state: tauri::State<Active>) {
 #[derive(serde::Deserialize)]
 pub struct Request {
     provider: String,
+    search: SearchMode,
+    name: Option<String>,
     model: String,
     effort: Option<String>,
     prompt: String,
@@ -437,15 +439,18 @@ pub struct Request {
 #[tauri::command]
 pub async fn ask(
     req: Request,
-    output: Channel<String>,
+    output: Channel<Update>,
     state: tauri::State<'_, Active>,
+    warm: tauri::State<'_, quick::Warm>,
 ) -> Result<String, String> {
     let flag = Arc::new(AtomicBool::new(false));
     let id = req.id;
     if let Some((_, old)) = state.0.lock().unwrap().replace((id, flag.clone())) {
         old.store(true, Ordering::Release)
     }
-    let result = tauri::async_runtime::spawn_blocking(move || run(req, flag, output)).await;
+    let prepared = warm.take();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || run(req, flag, output, prepared)).await;
     let mut pending = state.0.lock().unwrap();
     if pending.as_ref().is_some_and(|r| r.0 == id) {
         *pending = None
@@ -485,12 +490,7 @@ fn parse(v: &Value, answer: &mut String) -> Result<bool, String> {
                 return Ok(true);
             }
         }
-        "turn.failed" => {
-            return Err(v["error"]["message"]
-                .as_str()
-                .unwrap_or("@error")
-                .into())
-        }
+        "turn.failed" => return Err(v["error"]["message"].as_str().unwrap_or("@error").into()),
         "stream_event" if v["event"]["delta"]["type"] == "text_delta" => {
             answer.push_str(v["event"]["delta"]["text"].as_str().unwrap_or_default())
         }
@@ -535,19 +535,58 @@ fn decode_images(images: &[String], provider: &str) -> Result<Vec<(Vec<u8>, &'st
     Ok(frames)
 }
 
-fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<String, String> {
+fn run(
+    req: Request,
+    flag: Arc<AtomicBool>,
+    output: Channel<Update>,
+    prepared: Option<quick::Prepared>,
+) -> Result<String, String> {
     let p = req.provider.as_str();
     if !valid(&req.model) || req.prompt.len() > 100_000 {
         return Err("@error".into());
     }
-    let cli = find(p)?;
+    let effort = req.effort.as_deref().filter(|s| !s.is_empty());
+    if let Some(level) = effort {
+        if !matches!(p, "claude" | "codex")
+            || !matches!(
+                level,
+                "none"
+                    | "minimal"
+                    | "low"
+                    | "medium"
+                    | "high"
+                    | "xhigh"
+                    | "max"
+                    | "ultra"
+                    | "persistent"
+            )
+        {
+            return Err("@error".into());
+        }
+    }
+    let mut input = req.search.prompt(p, &req.prompt, req.name.as_deref());
+    let cli = if p == "codex" {
+        let stream = req.search == SearchMode::Off && req.images.is_empty();
+        let ready = quick::acquire(prepared, stream, &flag)?;
+        if stream {
+            if let Some(session) = ready
+                .session
+                .and_then(|s| quick::connect(s, &req.model, &flag))
+            {
+                // After turn/start a failure must never resend the question via exec.
+                return session.answer(input, effort, &flag, &output);
+            }
+        }
+        ready.cli
+    } else {
+        find(p)?
+    };
     let dir = tempfile::Builder::new()
         .prefix("pirilti-")
         .tempdir()
         .map_err(|_| "@error")?;
     let mut c = hidden(&cli.path);
     c.current_dir(dir.path()).stdin(Stdio::piped());
-    let mut input = format!("{}{}", GUIDANCE, req.prompt);
     match p {
         "codex" => {
             c.args([
@@ -559,7 +598,11 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
                 "--no-read-memories",
                 "--no-subagents",
                 "--web-search",
-                "disabled",
+                if req.search == SearchMode::Off {
+                    "disabled"
+                } else {
+                    "live"
+                },
                 "--sandbox",
                 "read-only",
                 "--disable",
@@ -570,6 +613,10 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
                 "hooks",
                 "--disable",
                 "shell_snapshot",
+                "--disable",
+                "plugins",
+                "--disable",
+                "apps",
             ]);
         }
         "agy" => {
@@ -592,34 +639,26 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
                 "stream-json",
                 "--verbose",
                 "--include-partial-messages",
-                "--tools",
-                "",
                 "--no-session-persistence",
                 "--strict-mcp-config",
                 "--disable-slash-commands",
                 "--setting-sources",
                 "",
             ]);
+            if req.search == SearchMode::Off {
+                c.args(["--tools", ""]);
+            } else {
+                c.args([
+                    "--tools",
+                    "WebSearch,WebFetch",
+                    "--allowedTools",
+                    "WebSearch,WebFetch",
+                ]);
+            }
         }
         _ => return Err("@error".into()),
     }
-    if let Some(level) = req.effort.as_deref().filter(|s| !s.is_empty()) {
-        if !matches!(p, "claude" | "codex")
-            || !matches!(
-                level,
-                "none"
-                    | "minimal"
-                    | "low"
-                    | "medium"
-                    | "high"
-                    | "xhigh"
-                    | "max"
-                    | "ultra"
-                    | "persistent"
-            )
-        {
-            return Err("@error".into());
-        }
+    if let Some(level) = effort {
         c.arg("--effort").arg(level);
     }
     if !req.model.is_empty() {
@@ -634,11 +673,10 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
         c.arg("-");
     }
     let job = Job::new()?;
-    let mut child = c.spawn().map_err(|e| format!("@error {e}"))?;
-    if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as _) } == 0 {
-        let _ = child.kill();
+    if flag.load(Ordering::Acquire) {
         return Err("@error".into());
     }
+    let mut child = job.spawn(&mut c)?;
     let mut stdin = child.stdin.take().unwrap();
     thread::spawn(move || {
         let _ = writeln!(stdin, "{input}");
@@ -663,23 +701,39 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
     });
     let now = Instant::now();
     let mut answer = String::new();
+    let mut search = web::Progress::default();
+    let timeout = if req.search == SearchMode::Deep {
+        480
+    } else {
+        180
+    };
     let mut last_send = Instant::now() - Duration::from_secs(1);
     let mut failure = None;
     loop {
         if flag.load(Ordering::Acquire) {
             return Err("@error".into());
         }
-        if now.elapsed().as_secs() >= 180 {
+        if now.elapsed().as_secs() >= timeout {
             return Err("@timeout".into());
         }
         match rx.recv_timeout(Duration::from_millis(60)) {
             Ok(line) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                    if p == "codex" && v["type"] == "turn.completed" && !answer.trim().is_empty() {
+                        break;
+                    }
                     if v["type"] == "error" {
                         failure = v["message"].as_str().map(str::to_owned);
                     }
-                    if parse(&v, &mut answer)? && last_send.elapsed().as_millis() >= 40 {
-                        let _ = output.send(answer.clone());
+                    if let Some(update) = search.observe(&v, req.search)? {
+                        answer.clear();
+                        let _ = output.send(update);
+                    }
+                    if parse(&v, &mut answer)?
+                        && req.search != SearchMode::Deep
+                        && last_send.elapsed().as_millis() >= 40
+                    {
+                        let _ = output.send(Update::Answer(answer.clone()));
                         last_send = Instant::now();
                     }
                 }
@@ -704,12 +758,52 @@ fn run(req: Request, flag: Arc<AtomicBool>, output: Channel<String>) -> Result<S
             detail.chars().take(260).collect::<String>()
         ));
     }
+    search.validate(req.search, &answer)?;
     Ok(answer.trim().into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "uses the selected provider's account quota"]
+    fn local_name() {
+        let req = Request {
+            provider: env::var("PIRILTI_TEST_PROVIDER").unwrap(),
+            search: SearchMode::Off,
+            name: Some("Deniz".into()),
+            id: 1,
+            model: String::new(),
+            effort: None,
+            images: vec![],
+            prompt: "Bana kitap okuma alışkanlığı için bir cümlelik öneri verir misin?".into(),
+        };
+        let answer = run(req, Arc::default(), Channel::new(|_| Ok(())), None).unwrap();
+        assert!(answer.contains("Deniz"), "{answer}");
+    }
+    #[test]
+    #[ignore = "uses the selected provider's live web search and account quota"]
+    fn local_web_search() {
+        let provider = env::var("PIRILTI_TEST_PROVIDER").unwrap();
+        let req = Request {
+            provider,
+            search: SearchMode::Deep,
+            name: None,
+            id: 1,
+            model: String::new(),
+            effort: None,
+            images: vec![],
+            prompt: "Rust dilinin en son kararlı sürümü hangisi? İki kaynağı karşılaştır, en fazla üç cümleyle yanıtla.".into(),
+        };
+        let output = Channel::new(|event| {
+            if let tauri::ipc::InvokeResponseBody::Json(data) = event {
+                println!("{data}");
+            }
+            Ok(())
+        });
+        let answer = run(req, Arc::default(), output, None).unwrap();
+        println!("{answer}");
+    }
     #[test]
     fn answers() {
         let mut a = String::new();

@@ -1,10 +1,10 @@
-import {languages,percent,systemLanguage,useLanguage,type Lang,type Locale} from './i18n'
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {addressHint,languages,percent,systemLanguage,useLanguage,type Lang,type Locale} from './i18n'
+import { type CSSProperties, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle } from 'lucide-react'
+import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle, Globe, GlobeLock, Telescope, ArrowUpRight, UserRound, MessageCircle } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import '@fontsource-variable/manrope'
@@ -16,7 +16,16 @@ import {QuotaRows,useQuotas} from './quotas'
 
 import {automaticEffort,levels,useModels,type Provider,type Model} from './models'
 import {formatDuration,MAX_IMAGE_BYTES,MAX_VIDEO_BYTES,mediaKind,readImage,readVideo,type Attachment} from './media'
-type Panel = 'language'|'settings'|'provider'|'models'|'effort'|null
+type Panel = 'language'|'settings'|'provider'|'models'|'effort'|'web'|null
+const webModes = ['off','auto','deep'] as const
+type WebMode = typeof webModes[number]
+const webIcons = {off:GlobeLock,auto:Globe,deep:Telescope}
+type AnswerUpdate = {kind:'answer',text:string}|{kind:'searching'|'reviewing'}
+function sourceUrl(href?:string){
+ if(!href||href.length>8192||!URL.canParse(href))return
+ const url=new URL(href)
+ if(['https:','http:'].includes(url.protocol)&&!url.username&&!url.password)return url
+}
 const names = {codex:'ChatGPT',agy:'Gemini',claude:'Claude'}
 const tools = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}
 const menuName = (id:Provider)=>names[id]+' ('+tools[id]+')'
@@ -27,6 +36,7 @@ function shortModelName(label:string){
 const fallbackKeys = ['Alt+Q','Ctrl+Space','Ctrl+Shift+Space','Alt+Space','Ctrl+Shift+Q','Alt+Z']
 const pref = (k:string, fallback='')=> localStorage.getItem(k) || fallback
 const save = (k:string,v:string)=> localStorage.setItem(k,v)
+const cleanName=(value:string)=>value.replace(/[\p{Cc}\p{Bidi_Control}]/gu,'').replace(/\s+/gu,' ').trim().slice(0,32)
 const keyLabel = (k:string)=>k.split('+').map(part=>{
  const labels:Record<string,string>={Super:'Win',Space:'Space',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
  return labels[part]??part.replace(/^(Key|Digit)/,'')
@@ -177,6 +187,40 @@ function LanguagePanel({locale,system,back,choose}:{
  </section>
 }
 
+const hintIntervalMs=30*60*1000
+const hintFadeMs=200
+function useQuestionHint(t:Locale['t'],mode:WebMode,active:boolean){
+ const hints={off:t.offHints,auto:[t.ask,...t.hints],deep:t.deepHints}[mode]
+ const count=hints.length
+ const [index,setIndex]=useState(()=>Math.floor(Math.random()*count))
+ const [fading,setFading]=useState(false)
+ const [hidden,setHidden]=useState(false)
+ function next(){setIndex(i=>i+1)}
+ const onOpen=useEffectEvent(()=>{
+   // Pick any other hint, even if the language changed while the app was open.
+   const offset=1+Math.floor(Math.random()*(count-1))
+   setIndex(i=>(i+offset)%count)
+   setHidden(false)
+ })
+ useEffect(()=>{
+   if(!active||hidden)return
+   let swap:number|undefined
+   const timer=window.setTimeout(()=>{
+     setFading(true)
+     swap=window.setTimeout(()=>{
+       next()
+       setFading(false)
+     },hintFadeMs)
+   },hintIntervalMs-hintFadeMs)
+   return ()=>{
+     clearTimeout(timer)
+     clearTimeout(swap)
+     setFading(false)
+   }
+ },[active,hidden,index,mode])
+ return {text:hints[index%count],fading:active&&fading,next,first:()=>setIndex(0),onOpen,onHide:()=>setHidden(true)}
+}
+
 function App({system}:{system:Lang}){
  const locale=useLanguage(system)
  const {t,lang,choice,select}=locale
@@ -193,6 +237,22 @@ function App({system}:{system:Lang}){
    requestAnimationFrame(()=>languageButton.current?.focus())
  }
  const [panel,setPanel]=useState<Panel>(null)
+ const nameField=useRef<HTMLInputElement>(null)
+ const [nameDraft,setNameDraft]=useState(()=>cleanName(pref('displayName')))
+ const name=cleanName(nameDraft)
+ function changeName(value:string){
+   const next=cleanName(value)
+   if(next)save('displayName',next)
+   else localStorage.removeItem('displayName')
+   setNameDraft(value)
+ }
+ const [web,setWeb]=useState<WebMode>(()=>webModes.find(mode=>mode===pref('web'))??'auto')
+ const [status,setStatus]=useState<'thinking'|'searching'|'reviewing'>('thinking')
+ const webLabels={off:t.none,auto:t.auto,deep:t.deep}
+ const webTips={off:t.webOff,auto:t.webAuto,deep:t.webDeep}
+ const webTitle=t.web+' · '+webLabels[web]
+ const WebIcon=webIcons[web]
+ const [showGreetings,setShowGreetings]=useState(()=>pref('showGreetings','on')==='on')
  const [showQuotas,setShowQuotas]=useState(()=>pref('showQuotas','on')==='on')
  const quotas=useQuotas(installed,showQuotas&&panel==='provider')
  const {models,loading,defaults}=useModels(installed,provider,panel==='models'||panel==='provider'||panel==='effort')
@@ -230,10 +290,19 @@ function App({system}:{system:Lang}){
  const [attachment,setAttachment]=useState<Attachment|null>(null)
  const [preparing,setPreparing]=useState(false)
  const reading=useRef(false)
+ const hint=useQuestionHint(t,web,showGreetings&&!text&&!attachment&&!preparing&&!busy&&!answer&&!panel)
+ const askLabel=showGreetings?t.ask:{codex:t.askChatGPT,agy:t.askGemini,claude:t.askClaude}[provider]
+ const placeholder=preparing?t.loading:showGreetings?addressHint(lang,name,attachment?.kind==='video'?t.videoAsk:attachment?t.imageAsk:hint.text,new Date().getHours()):askLabel
  const input=useRef<HTMLTextAreaElement>(null)
  const card=useRef<HTMLDivElement>(null)
  const picker=useRef<HTMLInputElement>(null)
  const current=useRef<number|null>(null)
+ const prepareCodex=installed.includes('codex')&&provider==='codex'&&(!!text.trim()||!!attachment)&&!answer&&!busy
+ const streamCodex=web==='off'&&!attachment
+ useEffect(()=>{
+   // Only prepare the CLI. The draft stays in the webview until submit.
+   if(!busy)void invoke('prepare_codex',{enabled:prepareCodex,stream:streamCodex}).catch(()=>{})
+ },[prepareCodex,streamCodex,busy])
  const generation=useRef(0)
  const focus=()=>input.current?.focus()
  const stop=()=>{
@@ -241,8 +310,12 @@ function App({system}:{system:Lang}){
     current.current=null
     setBusy(false)
  }
+ function clearQuestion(){
+    stop();generation.current++;reading.current=false;setPreparing(false);setText('');setAnswer('');setAttachment(null);setError('');setPanel(null);setCopied(false)
+ }
  function reset(){
-    stop();generation.current++;setText('');setAnswer('');setAttachment(null);setError('');setPanel(null);setCopied(false)
+    hint.next()
+    clearQuestion()
     requestAnimationFrame(focus)
  }
  function changeProvider(p:Provider){
@@ -256,8 +329,9 @@ function App({system}:{system:Lang}){
  }
  useEffect(()=>{
     const handlers=[
-        listen('clear',reset),
+        listen('clear',()=>{hint.onHide();clearQuestion()}),
         listen('focus-input',()=>{
+          hint.onOpen()
           card.current?.animate([{opacity:.55,transform:'translateY(-6px) scale(.99)'},{opacity:1,transform:'none'}],{duration:145,easing:'ease-out'})
           requestAnimationFrame(()=>{if(!document.querySelector('.search'))focus()})
         }),
@@ -291,7 +365,7 @@ function App({system}:{system:Lang}){
  useLayoutEffect(()=>{
     const t=input.current
     if(t){t.style.height='0';t.style.height=Math.min(t.scrollHeight,126)+'px'}
- },[text,panel,busy,answer])
+ },[text,panel,busy,answer,placeholder])
  useEffect(()=>{
    function handle(e:KeyboardEvent){
       if(e.key==='Escape'){
@@ -324,20 +398,26 @@ function App({system}:{system:Lang}){
          setAttachment({kind,name:file.name,preview:frames[0],frames,duration});setError('')
        }
      }
-   }catch{setError(kind==='video'?t.videoError:t.imageSize)}
-   finally{reading.current=false;setPreparing(false);if(id===generation.current)focus()}
+   }catch{if(id===generation.current)setError(kind==='video'?t.videoError:t.imageSize)}
+   finally{if(id===generation.current){reading.current=false;setPreparing(false);focus()}}
  }
  async function send(){
     if(current.current!==null||preparing||(!text.trim()&&!attachment)||!installed.includes(provider))return
     const id=freshId()
     current.current=id
     setBusy(true);setPanel(null);setCopied(false);setAnswer('');setError('')
-    const output=new Channel<string>()
-    output.onmessage=s=>{if(current.current===id)setAnswer(s)}
+    setStatus('thinking')
+    const output=new Channel<AnswerUpdate>()
+    output.onmessage=update=>{
+      if(current.current!==id)return
+      if(update.kind==='answer')setAnswer(update.text)
+      else {setAnswer('');setStatus(update.kind)}
+    }
     try{
-      const result=await invoke<string>('ask',{req:{id,provider,model,effort:provider==='agy'?'':effort,prompt:text.trim()||(attachment?.kind==='video'?t.describeVideo:t.describe),images:attachment?attachment.frames.map(f=>f.split(',')[1]):[]},output})
+      const result=await invoke<string>('ask',{req:{id,provider,search:web,name:name||null,model,effort:provider==='agy'?'':effort,prompt:text.trim()||(attachment?.kind==='video'?t.describeVideo:t.describe),images:attachment?attachment.frames.map(f=>f.split(',')[1]):[]},output})
       if(current.current===id)setAnswer(result)
     }catch(e){if(current.current===id){
+        if(provider==='codex')setAnswer('')
         const message=String(e)
         const code=message.split(' ',1)[0].slice(1)
         setError(message.startsWith('@')&&Object.hasOwn(t,code)
@@ -376,6 +456,23 @@ function App({system}:{system:Lang}){
    {panel==='language'?<LanguagePanel locale={locale} system={system} back={backToSettings}
      choose={code=>{setError('');select(code);backToSettings()}}/>:panel==='settings'?<section className="settings">
      <button className="back" data-tip={t.back+' · Esc'} onClick={()=>toggle('settings')}><ArrowLeft/> {t.settings}</button>
+     <div className="setting name-setting">
+       <UserRound/>
+       <div><label htmlFor="display-name">{t.displayName}</label>
+         <small id="name-notice">{t.nameNotice}</small>
+       </div>
+       <div className="name-field">
+         <input ref={nameField} id="display-name" dir="auto" value={nameDraft} maxLength={32} placeholder={t.namePlaceholder}
+           autoComplete="off" spellCheck={false} aria-describedby="name-notice"
+           onChange={e=>changeName(e.currentTarget.value)}
+           onBlur={()=>setNameDraft(name)}
+           onKeyDown={e=>{
+             if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();toggle('settings')}
+           }}/>
+         {name&&<button className="icon" aria-label={t.clearName} data-tip={t.clearName}
+           onClick={()=>{changeName('');nameField.current?.focus()}}><X/></button>}
+       </div>
+     </div>
      <button ref={languageButton} className="language-link" data-tip={t.language} onClick={()=>setPanel('language')}>
        <Languages/>{t.language}<span>{choice==='system'?t.system+' · ':''}<bdi>{languages[lang]}</bdi></span><ChevronRight/>
      </button>
@@ -398,6 +495,9 @@ function App({system}:{system:Lang}){
          save('transparent',transparent?'off':'on');setTransparent(!transparent)
        }}><span/></button>
      </div>
+     <label><MessageCircle/>{t.greetings}<button className="switch" role="switch" aria-label={t.greetings} aria-checked={showGreetings}
+       data-tip={t.greetings}
+       onClick={()=>{save('showGreetings',showGreetings?'off':'on');setShowGreetings(!showGreetings)}}><span/></button></label>
      <label><Gauge/>{t.limits}<button className="switch" role="switch" aria-label={t.limits} aria-checked={showQuotas}
        data-tip={t.limits}
        onClick={()=>{save('showQuotas',showQuotas?'off':'on');setShowQuotas(!showQuotas)}}><span/></button></label>
@@ -412,13 +512,25 @@ function App({system}:{system:Lang}){
         {attachment.kind==='video'&&attachment.duration>0&&<span className="duration">{formatDuration(attachment.duration)}</span>}
         {!result&&<button className="icon" aria-label={attachment.kind==='video'?t.removeVideo:t.remove} data-tip={attachment.kind==='video'?t.removeVideo:t.remove} onClick={()=>setAttachment(null)}><X/></button>}
       </div>}
-      <textarea dir="auto" autoFocus spellCheck={false} aria-label={t.ask} rows={1} ref={input} placeholder={preparing?t.loading:attachment?(attachment.kind==='video'?t.videoAsk:t.imageAsk):t.ask} value={text} readOnly={result} maxLength={22000}
+      <textarea dir="auto" autoFocus spellCheck={false} aria-label={askLabel} rows={1} ref={input}
+       className={hint.fading?'hint-out':''} placeholder={placeholder} value={text} readOnly={result} maxLength={22000}
        onChange={e=>setText(e.target.value)}
        onPaste={e=>{const f=e.clipboardData.files[0];if(f&&!result){e.preventDefault();void attach(f)}}}
        onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&!result){e.preventDefault();void send()}}}/>
     </div>
     {result&&<section className="response">
-      {answer?<article dir="auto"><Markdown remarkPlugins={[gfm]} skipHtml components={{a:({children,href})=><span title={href}>{children} {href&&<code>{href}</code>}</span>,img:({alt})=><span>{alt}</span>}}>{answer}</Markdown></article>:<div className="waiting" role="status">{t.thinking}</div>}
+      {answer?<article dir="auto"><Markdown remarkPlugins={[gfm]} skipHtml components={{
+        a:({children,href})=>{
+          const url=sourceUrl(href)
+          if(!url)return <span>{children}</span>
+          const host=url.hostname.replace(/^www\./,'')
+          const plain=children===href||children===url.href||children===host||children===url.hostname
+          const open=()=>void invoke('open_source',{href:url.href}).catch(()=>setError(t.linkError))
+          return <a role="link" tabIndex={0} title={url.href} onClick={open} onKeyDown={e=>{if(e.key==='Enter')open()}}>
+            {plain?<bdi>{host}</bdi>:children}<ArrowUpRight/>{!plain&&<small><bdi>{host}</bdi></small>}
+          </a>
+        },img:({alt})=><span>{alt}</span>
+      }}>{answer}</Markdown></article>:<div className="waiting" role="status">{t[status]}</div>}
     </section>}
     <footer>
      {!result&&provider==='codex'&&<>
@@ -431,12 +543,37 @@ function App({system}:{system:Lang}){
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
        onClick={()=>toggle('effort')}><Brain/>{levelName(effort)||automaticText}<ChevronDown className="caret"/></button>}
      <div className="space"/>
+     {!result&&<button className={'icon web '+web+(panel==='web'?' selected':'')} aria-label={webTitle}
+       data-tip={webTitle} aria-expanded={panel==='web'} onClick={()=>toggle('web')}>
+       <WebIcon/>
+     </button>}
      {busy?<button className="pill" data-tip={t.stop} onClick={stop}><Square fill="currentColor" size={12}/>{t.stop}</button>:answer?<>
        <button className="icon" aria-label={t.retry} data-tip={t.retry} onClick={()=>void send()}><RotateCcw/></button>
        <button className="pill" data-tip={t.copy} onClick={async()=>{try{await navigator.clipboard.writeText(answer);setCopied(true);setTimeout(()=>setCopied(false),1800)}catch{setError(t.copyError)}}}>{copied?<Check/>:<Copy/>}{copied?t.copied:t.copy}</button>
        <button className="send new" data-tip={t.newQuestion+' · Ctrl + Enter'} onClick={reset}><Plus/>{t.newQuestion}</button>
-     </>:<button className="send" aria-label={t.send} data-tip={!installed.includes(provider)?t.provider:!text.trim()&&!attachment?t.ask:t.send+' · Enter'} disabled={preparing||(!text.trim()&&!attachment)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
+     </>:<button className="send" aria-label={t.send} data-tip={!installed.includes(provider)?t.provider:!text.trim()&&!attachment?askLabel:t.send+' · Enter'} disabled={preparing||(!text.trim()&&!attachment)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
     </footer>
+    {panel==='web'&&<section className="menu web-menu" aria-label={t.web} onKeyDown={e=>{
+      const buttons=Array.from(e.currentTarget.querySelectorAll('button'))
+      const index=buttons.indexOf(e.target as HTMLButtonElement)
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault()
+        buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()
+      }
+    }}>
+      {webModes.map(mode=>{
+        const Icon=webIcons[mode]
+        return <button key={mode} aria-pressed={web===mode} autoFocus={web===mode}
+          data-tip={t.web+' · '+webLabels[mode]}
+          onClick={()=>{
+            if(mode!==web){save('web',mode);setWeb(mode);hint.first()}
+            toggle('web')
+          }}>
+          <Icon/><span>{webLabels[mode]}<small>{webTips[mode]}</small></span>
+          {web===mode&&<Check/>}
+        </button>
+      })}
+    </section>}
     {panel==='provider'&&<section className="menu">
       {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)||preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
         {showQuotas&&installed.includes(p)&&<QuotaRows locale={locale} entry={quotas[p]}/>}</div>)}

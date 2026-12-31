@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod providers;
+mod sources;
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -296,6 +297,7 @@ fn main() {
         )
         .manage(Binding::default())
         .manage(providers::Active::default())
+        .manage(providers::quick::Warm::default())
         .setup(|app| {
             if let Some(main) = app.get_webview_window("main") {
                 install_frameless(main.hwnd()?.0)?;
@@ -355,10 +357,12 @@ fn main() {
             hide,
             shortcut,
             startup,
+            sources::open_source,
             providers::installed,
             providers::models,
             providers::default_model,
             providers::quota::usage,
+            providers::quick::prepare_codex,
             providers::ask,
             providers::cancel
         ])

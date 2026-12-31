@@ -9,6 +9,7 @@ export type Attachment = {
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 export const MAX_VIDEO_BYTES = 100 * 1024 * 1024
 export const VIDEO_FRAMES = 6
+export const VIDEO_TIMEOUT = 15_000
 const FRAME_SIDE = 768
 const FRAME_QUALITY = 0.72
 
@@ -30,29 +31,37 @@ export function readImage(file: File): Promise<string> {
   })
 }
 
-function once(video: HTMLVideoElement, event: string) {
+function once(video: HTMLVideoElement, event: string, timeout: number) {
   return new Promise<void>((resolve, reject) => {
-    const ok = () => {
-      video.removeEventListener('error', fail)
+    const done = () => {
+      finish()
       resolve()
     }
     const fail = () => {
-      video.removeEventListener(event, ok)
+      finish()
       reject(new Error('video'))
     }
-    video.addEventListener(event, ok, { once: true })
+    const timer = setTimeout(fail, timeout)
+    function finish() {
+      clearTimeout(timer)
+      video.removeEventListener(event, done)
+      video.removeEventListener('error', fail)
+    }
+    video.addEventListener(event, done, { once: true })
     video.addEventListener('error', fail, { once: true })
   })
 }
 
-export async function readVideo(file: File): Promise<{ frames: string[]; duration: number }> {
+export async function readVideo(file: File, timeout = VIDEO_TIMEOUT): Promise<{ frames: string[]; duration: number }> {
   const url = URL.createObjectURL(file)
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
   video.preload = 'auto'
+  const deadline = Date.now() + timeout
+  const remaining = () => Math.max(1, deadline - Date.now())
   try {
-    const loaded = once(video, 'loadeddata')
+    const loaded = once(video, 'loadeddata', remaining())
     video.src = url
     await loaded
     const width = video.videoWidth
@@ -70,7 +79,7 @@ export async function readVideo(file: File): Promise<{ frames: string[]; duratio
     for (let index = 0; index < count; index++) {
       if (duration) {
         const time = Math.min(duration * ((index + 0.5) / count), Math.max(0, duration - 0.05))
-        const seeked = once(video, 'seeked')
+        const seeked = once(video, 'seeked', remaining())
         video.currentTime = time
         await seeked
       }

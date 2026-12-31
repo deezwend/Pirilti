@@ -246,6 +246,8 @@ function App({system}:{system:Lang}){
     requestAnimationFrame(focus)
  }
  function changeProvider(p:Provider){
+    if(reading.current){generation.current++;reading.current=false;setPreparing(false)}
+    setAttachment(null)
     setProvider(p);save('provider',p);setModel(pref(p));setPanel(null);setError('');focus()
  }
  async function bind(key:string){
@@ -423,7 +425,7 @@ function App({system}:{system:Lang}){
        <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
        <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
      </>}
-     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||!!attachment} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
+     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||preparing||!!attachment} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'model '+(panel==='models'?'selected':'')} onClick={()=>toggle('models')} data-tip={!model&&defaultName?t.default+' · '+defaultName:t.model}><span>{modelName}</span><ChevronDown className="caret"/></button>}
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
@@ -436,7 +438,7 @@ function App({system}:{system:Lang}){
      </>:<button className="send" aria-label={t.send} data-tip={!installed.includes(provider)?t.provider:!text.trim()&&!attachment?t.ask:t.send+' · Enter'} disabled={preparing||(!text.trim()&&!attachment)||!installed.includes(provider)} onClick={()=>void send()}><ArrowUp size={21} strokeWidth={2.4}/></button>}
     </footer>
     {panel==='provider'&&<section className="menu">
-      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
+      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)||preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
         {showQuotas&&installed.includes(p)&&<QuotaRows locale={locale} entry={quotas[p]}/>}</div>)}
       <p className="usage">{t.cost}</p>
     </section>}

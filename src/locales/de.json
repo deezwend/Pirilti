@@ -149,5 +149,5 @@
   "apiKeyError": "API-Schlüssel abgelehnt. Prüfe den Schlüssel und versuche es erneut.",
   "apiKeyMissing": "Gib einen API-Schlüssel für diesen Anbieter ein.",
   "noVision": "Das ausgewählte Modell akzeptiert keine Bilder.",
-  "apiBase": "Gib eine gültige http- oder https-Basis-URL ein."
+  "apiBase": "Gib eine gültige https-Basis-URL ein (http ist nur für localhost erlaubt)."
 }

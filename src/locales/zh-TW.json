@@ -149,5 +149,5 @@
   "apiKeyError": "API 金鑰遭到拒絕。請檢查金鑰後重試。",
   "apiKeyMissing": "請輸入此供應商的 API 金鑰。",
   "noVision": "所選模型不支援圖片。",
-  "apiBase": "請輸入有效的 http 或 https 基礎 URL。"
+  "apiBase": "請輸入有效的 https 基礎 URL（http 僅允許用於 localhost）。"
 }

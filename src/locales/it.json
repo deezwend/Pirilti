@@ -149,5 +149,5 @@
   "apiKeyError": "Chiave API rifiutata. Controlla la chiave e riprova.",
   "apiKeyMissing": "Inserisci una chiave API per questo provider.",
   "noVision": "Il modello selezionato non accetta immagini.",
-  "apiBase": "Inserisci un URL di base http o https valido."
+  "apiBase": "Inserisci un URL di base https valido (http è consentito solo per localhost)."
 }

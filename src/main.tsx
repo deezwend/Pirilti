@@ -55,6 +55,9 @@ function shortModelName(label:string){
 const fallbackKeys = ['Alt+Q','Ctrl+Space','Ctrl+Shift+Space','Alt+Space','Ctrl+Shift+Q','Alt+Z']
 const pref = (k:string, fallback='')=> localStorage.getItem(k) || fallback
 const save = (k:string,v:string)=> localStorage.setItem(k,v)
+const localBase = (value:string)=>{
+ try{const h=new URL(value).hostname;return h==='localhost'||h==='127.0.0.1'||h==='::1'||h==='[::1]'}catch{return false}
+}
 const cleanName=(value:string)=>value.replace(/[\p{Cc}\p{Bidi_Control}]/gu,'').replace(/\s+/gu,' ').trim().slice(0,32)
 const keyLabel = (k:string)=>k.split('+').map(part=>{
  const labels:Record<string,string>={Super:'Win',Space:'Space',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
@@ -382,10 +385,9 @@ function App({system}:{system:Lang}){
     setSavingKey(true)
     try{
       const trimmed=baseDraft.trim().replace(/\/+$/,'')
-      const base=trimmed&&trimmed!==apiChoice.api.replace(/\/+$/,'')?trimmed:null
-      await invoke('api_set_key',{provider:apiChoice.id,key:keyDraft,base})
+      await invoke('api_set_key',{provider:apiChoice.id,key:keyDraft,base:trimmed})
       save('apiName:'+apiChoice.id,apiChoice.name)
-      if(base)save('apiBase:'+apiChoice.id,base)
+      if(trimmed!==apiChoice.api.replace(/\/+$/,''))save('apiBase:'+apiChoice.id,trimmed)
       else localStorage.removeItem('apiBase:'+apiChoice.id)
       await reloadInstalled()
       const id=apiChoice.id
@@ -697,7 +699,7 @@ function App({system}:{system:Lang}){
         <div className="key-actions">
           {installed.includes(apiChoice.id)&&<button type="button" className="pill danger" onClick={()=>void removeProvider(apiChoice.id)}><Trash2/>{t.removeProvider}</button>}
           <div className="space"/>
-          <button type="submit" className="pill primary" disabled={savingKey||(apiChoice.key_required&&!keyDraft.trim()&&!installed.includes(apiChoice.id))}>
+          <button type="submit" className="pill primary" disabled={savingKey||(!keyDraft.trim()&&!installed.includes(apiChoice.id)&&!localBase(baseDraft))}>
             {savingKey?t.saving:<><Check/>{t.save}</>}
           </button>
         </div>

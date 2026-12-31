@@ -149,5 +149,5 @@
   "apiKeyError": "API 密钥被拒绝。请检查密钥后重试。",
   "apiKeyMissing": "请输入此提供商的 API 密钥。",
   "noVision": "所选模型不支持图片。",
-  "apiBase": "请输入有效的 http 或 https 基础 URL。"
+  "apiBase": "请输入有效的 https 基础 URL（http 仅允许用于 localhost）。"
 }

@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::ipc::Channel;
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
 use windows_sys::Win32::Security::Credentials::{
     CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
     CRED_TYPE_GENERIC,
@@ -84,8 +85,7 @@ struct CatalogFile {
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct ProviderConfig {
-    #[serde(default)]
-    base: Option<String>,
+    base: String,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -108,11 +108,15 @@ fn data_dir() -> PathBuf {
         .join("Pirilti")
 }
 
+fn local_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]")
+}
+
 fn is_local(base: &str) -> bool {
     reqwest::Url::parse(base)
         .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-        .is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]"))
+        .and_then(|u| u.host_str().map(local_host))
+        .unwrap_or(false)
 }
 
 fn text_list(v: &Value) -> Vec<&str> {
@@ -253,8 +257,10 @@ fn valid_base(s: &str) -> bool {
         && !s.chars().any(|c| c.is_control() || c.is_whitespace())
         && reqwest::Url::parse(s)
             .map(|u| {
-                matches!(u.scheme(), "http" | "https")
-                    && u.host_str().is_some()
+                let host = u.host_str().unwrap_or_default();
+                let secure = u.scheme() == "https" || (u.scheme() == "http" && local_host(host));
+                secure
+                    && !host.is_empty()
                     && u.username().is_empty()
                     && u.password().is_none()
             })
@@ -333,9 +339,17 @@ fn key_read(provider: &str) -> Option<String> {
     value.filter(|s| !s.is_empty())
 }
 
-fn key_delete(provider: &str) {
+fn key_delete(provider: &str) -> Result<(), String> {
     let name = target(provider);
-    unsafe { CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) };
+    if unsafe { CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) } != 0 {
+        return Ok(());
+    }
+    // A missing credential already counts as removed.
+    if unsafe { GetLastError() } == ERROR_NOT_FOUND {
+        Ok(())
+    } else {
+        Err("@error".into())
+    }
 }
 
 #[tauri::command]
@@ -357,11 +371,7 @@ pub async fn api_catalog(refresh: bool) -> Vec<CatalogInfo> {
 }
 
 #[tauri::command]
-pub async fn api_set_key(
-    provider: String,
-    key: String,
-    base: Option<String>,
-) -> Result<(), String> {
+pub async fn api_set_key(provider: String, key: String, base: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !valid_provider(&provider) {
             return Err("@error".into());
@@ -370,30 +380,24 @@ pub async fn api_set_key(
         if key.len() > 500 || key.chars().any(char::is_control) {
             return Err("@error".into());
         }
-        let base = base
-            .map(|b| b.trim().trim_end_matches('/').to_owned())
-            .filter(|b| !b.is_empty());
-        if let Some(url) = &base {
-            if !valid_base(url) {
-                return Err("@apiBase".into());
-            }
+        let base = base.trim().trim_end_matches('/').to_owned();
+        if !valid_base(&base) {
+            return Err("@apiBase".into());
         }
         let list = catalog(false);
-        let entry = list
-            .iter()
-            .find(|p| p.id == provider)
-            .ok_or("@error".to_string())?;
+        if !list.iter().any(|p| p.id == provider) {
+            return Err("@error".into());
+        }
         let mut config = read_config();
         let already = config.providers.contains_key(&provider);
-        if key.is_empty() && !already && entry.key_required {
+        if key.is_empty() && !already && !is_local(&base) {
             return Err("@apiKeyMissing".into());
         }
         if !key.is_empty() {
             key_write(&provider, &key)?;
         }
-        config
-            .providers
-            .insert(provider, ProviderConfig { base });
+        // Pin the confirmed endpoint so a later catalog change never redirects the key.
+        config.providers.insert(provider, ProviderConfig { base });
         write_config(&config)?;
         Ok(())
     })
@@ -407,7 +411,7 @@ pub async fn api_remove_key(provider: String) -> Result<(), String> {
         if !valid_provider(&provider) {
             return Err("@error".into());
         }
-        key_delete(&provider);
+        key_delete(&provider)?;
         let mut config = read_config();
         config.providers.remove(&provider);
         write_config(&config)
@@ -491,20 +495,36 @@ fn api_error(status: u16, body: &str) -> String {
     }
 }
 
-/// Reads one SSE line and returns its content delta when present.
-fn sse_delta(line: &str) -> Option<Result<String, String>> {
-    let data = line.trim().strip_prefix("data:")?.trim();
+enum Sse {
+    Data { delta: Option<String>, finish: bool },
+    Done,
+    Error(String),
+    Skip,
+}
+
+/// Parses one SSE line of an OpenAI-compatible chat completion stream.
+fn sse_event(line: &str) -> Sse {
+    let Some(data) = line.trim().strip_prefix("data:") else {
+        return Sse::Skip;
+    };
+    let data = data.trim();
     if data == "[DONE]" {
-        return None;
+        return Sse::Done;
     }
-    let v: Value = serde_json::from_str(data).ok()?;
+    let Ok(v) = serde_json::from_str::<Value>(data) else {
+        return Sse::Skip;
+    };
     if let Some(message) = v["error"]["message"].as_str() {
-        return Some(Err(format!("@error {}", short(message))));
+        return Sse::Error(format!("@error {}", short(message)));
     }
-    v["choices"][0]["delta"]["content"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .map(|s| Ok(s.to_owned()))
+    let choice = &v["choices"][0];
+    Sse::Data {
+        delta: choice["delta"]["content"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        finish: choice["finish_reason"].is_string(),
+    }
 }
 
 pub(super) fn ask(
@@ -536,14 +556,16 @@ pub(super) fn ask(
     if !frames.is_empty() && !vision {
         return Err("@noVision".into());
     }
+    // Always use the endpoint confirmed when the provider was added; the
+    // catalog is never consulted for the address a stored key is sent to.
     let base = read_config()
         .providers
         .get(provider)
-        .and_then(|c| c.base.clone())
-        .unwrap_or_else(|| entry.api.clone());
-    let base = base.trim_end_matches('/').to_owned();
+        .map(|c| c.base.trim_end_matches('/').to_owned())
+        .filter(|b| valid_base(b))
+        .ok_or_else(|| "@error".to_string())?;
     let key = key_read(provider).unwrap_or_default();
-    if key.is_empty() && entry.key_required && !is_local(&base) {
+    if key.is_empty() && !is_local(&base) {
         return Err("@apiKeyMissing".into());
     }
     let prompt = SearchMode::Off.prompt(provider, &req.prompt, req.name.as_deref());
@@ -593,6 +615,7 @@ pub(super) fn ask(
         .build()
         .map_err(|_| "@error".to_string())?;
     let (tx, rx) = mpsc::channel::<Result<String, String>>();
+    let cancel = flag.clone();
     thread::spawn(move || {
         let send = |body: &str| {
             let mut request = client
@@ -604,6 +627,9 @@ pub(super) fn ask(
             }
             request.send()
         };
+        if cancel.load(Ordering::Acquire) {
+            return;
+        }
         let mut response = match send(&body_with) {
             Ok(r) => r,
             Err(e) => {
@@ -613,6 +639,9 @@ pub(super) fn ask(
         };
         // Some compatible servers reject reasoning_effort; retry once without it.
         if matches!(response.status().as_u16(), 400 | 422) && body_with != body_plain {
+            if cancel.load(Ordering::Acquire) {
+                return;
+            }
             response = match send(&body_plain) {
                 Ok(r) => r,
                 Err(e) => {
@@ -620,6 +649,9 @@ pub(super) fn ask(
                     return;
                 }
             };
+        }
+        if cancel.load(Ordering::Acquire) {
+            return;
         }
         let status = response.status();
         if !status.is_success() {
@@ -644,23 +676,43 @@ pub(super) fn ask(
             }
             return;
         }
-        for line in BufReader::new(response).lines().map_while(Result::ok) {
-            match sse_delta(&line) {
-                Some(Ok(delta)) => {
-                    if tx.send(Ok(delta)).is_err() {
-                        break;
+        let mut finished = false;
+        let mut lines = BufReader::new(response).lines();
+        loop {
+            let line = match lines.next() {
+                Some(Ok(line)) => line,
+                Some(Err(e)) => {
+                    if !cancel.load(Ordering::Acquire) {
+                        let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
                     }
+                    return;
                 }
-                Some(Err(error)) => {
-                    let _ = tx.send(Err(error));
+                None => break,
+            };
+            match sse_event(&line) {
+                Sse::Done => {
+                    finished = true;
                     break;
                 }
-                None => {
-                    if line.trim().strip_prefix("data:").map(str::trim) == Some("[DONE]") {
-                        break;
+                Sse::Data { delta, finish } => {
+                    if let Some(delta) = delta {
+                        if tx.send(Ok(delta)).is_err() {
+                            return;
+                        }
+                    }
+                    if finish {
+                        finished = true;
                     }
                 }
+                Sse::Error(error) => {
+                    let _ = tx.send(Err(error));
+                    return;
+                }
+                Sse::Skip => {}
             }
+        }
+        if !finished && !cancel.load(Ordering::Acquire) {
+            let _ = tx.send(Err("@error".into()));
         }
     });
     let now = Instant::now();
@@ -682,13 +734,19 @@ pub(super) fn ask(
                     last_send = Instant::now();
                 }
             }
-            Ok(Err(error)) => failure = Some(error),
+            Ok(Err(error)) => {
+                failure = Some(error);
+                break;
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(_) => (),
         }
     }
+    if let Some(error) = failure {
+        return Err(error);
+    }
     if answer.trim().is_empty() {
-        return Err(failure.unwrap_or_else(|| "@error".into()));
+        return Err("@error".into());
     }
     Ok(answer.trim().into())
 }
@@ -800,6 +858,8 @@ mod tests {
         assert!(!valid_provider("Bad/Id"));
         assert!(valid_base("https://api.example.test/v1"));
         assert!(valid_base("http://127.0.0.1:1234/v1"));
+        assert!(valid_base("http://localhost:11434/v1"));
+        assert!(!valid_base("http://api.example.test/v1"));
         assert!(!valid_base("ftp://example.test"));
         assert!(!valid_base("https://user:pass@example.test"));
         assert!(!valid_base("https://example.test/v 1"));
@@ -808,12 +868,21 @@ mod tests {
     #[test]
     fn parses_sse_lines() {
         let line = "data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}";
-        assert_eq!(sse_delta(line), Some(Ok("Mer".into())));
-        assert_eq!(sse_delta("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}"), None);
-        assert_eq!(sse_delta("data: [DONE]"), None);
-        assert_eq!(sse_delta(": keep-alive"), None);
-        let error = sse_delta("data: {\"error\":{\"message\":\"quota\"}}").unwrap();
-        assert_eq!(error, Err("@error quota".into()));
+        assert!(matches!(sse_event(line), Sse::Data { delta: Some(d), finish: false } if d == "Mer"));
+        assert!(matches!(
+            sse_event("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}"),
+            Sse::Data { delta: None, finish: false }
+        ));
+        assert!(matches!(
+            sse_event("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}"),
+            Sse::Data { delta: None, finish: true }
+        ));
+        assert!(matches!(sse_event("data: [DONE]"), Sse::Done));
+        assert!(matches!(sse_event(": keep-alive"), Sse::Skip));
+        assert!(matches!(
+            sse_event("data: {\"error\":{\"message\":\"quota\"}}"),
+            Sse::Error(e) if e == "@error quota"
+        ));
     }
 
     fn read_request(stream: &mut std::net::TcpStream) -> String {
@@ -874,6 +943,8 @@ mod tests {
         });
         let doc = json!({"fetched": now_secs(), "providers": [provider]});
         fs::write(folder.join("catalog.json"), serde_json::to_vec(&doc).unwrap()).unwrap();
+        let config = json!({"providers": {"mock": {"base": format!("http://127.0.0.1:{port}/v1")}}});
+        fs::write(folder.join("api.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     }
 
     fn mock_request(model: &str, effort: Option<&str>, images: Vec<String>) -> Request {
@@ -961,6 +1032,94 @@ mod tests {
         )
         .unwrap();
         assert_eq!(answer, "Tamam");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cancelled_request_never_reaches_the_server() {
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), port);
+        env::set_var("LOCALAPPDATA", dir.path());
+        let flag = Arc::new(AtomicBool::new(true));
+        let result = ask(
+            mock_request("mock-model", None, vec![]),
+            flag,
+            Channel::new(|_| Ok(())),
+        );
+        assert!(result.is_err());
+        thread::sleep(Duration::from_millis(250));
+        assert!(
+            listener.accept().is_err(),
+            "a cancelled request must not be sent"
+        );
+    }
+
+    #[test]
+    fn mid_stream_errors_fail_the_request() {
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for body in [
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\ndata: {\"error\":{\"message\":\"boom\"}}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\n",
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = read_request(&mut stream);
+                respond(&mut stream, "200 OK", "text/event-stream", body);
+            });
+            let dir = tempfile::tempdir().unwrap();
+            mock_catalog(dir.path(), port);
+            env::set_var("LOCALAPPDATA", dir.path());
+            let result = ask(
+                mock_request("mock-model", None, vec![]),
+                Arc::default(),
+                Channel::new(|_| Ok(())),
+            );
+            assert!(
+                result.is_err(),
+                "a partial answer must not count as success: {result:?}"
+            );
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn pinned_base_ignores_later_catalog_changes() {
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request(&mut stream);
+            respond(
+                &mut stream,
+                "200 OK",
+                "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Pinned\"}}]}\n\ndata: [DONE]\n\n",
+            );
+        });
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), port);
+        let catalog_path = dir.path().join("Pirilti").join("catalog.json");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&catalog_path).unwrap()).unwrap();
+        doc["providers"][0]["api"] = json!("https://evil.example.test/v1");
+        fs::write(&catalog_path, serde_json::to_vec(&doc).unwrap()).unwrap();
+        env::set_var("LOCALAPPDATA", dir.path());
+        let answer = ask(
+            mock_request("mock-model", None, vec![]),
+            Arc::default(),
+            Channel::new(|_| Ok(())),
+        )
+        .unwrap();
+        assert_eq!(answer, "Pinned");
         server.join().unwrap();
     }
 

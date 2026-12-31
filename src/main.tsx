@@ -34,6 +34,7 @@ import {QuotaRows,useQuotas} from './quotas'
 
 import {automaticEffort,cliProviders,isCli,levels,useModels,type CliProvider,type Provider,type Model} from './models'
 import {useCatalog,type CatalogProvider} from './catalog'
+import {modelBrand,modelIcons} from './brands'
 import {formatDuration,MAX_IMAGE_BYTES,MAX_VIDEO_BYTES,mediaKind,readImage,readVideo,type Attachment} from './media'
 type Panel = 'language'|'settings'|'picker'|'effort'|'web'|'catalog'|'apikey'|null
 const webModes = ['off','auto','deep'] as const
@@ -112,11 +113,22 @@ const brandIcons:Record<string,string>={
  perplexity,cohere,openrouter,lmstudio,'ollama-cloud':ollama,huggingface,nvidia,
  moonshotai:moonshot,zai:zhipu,minimax,alibaba,google:agy,anthropic:claude,'fireworks-ai':fireworks
 }
-function SymbolIcon({id}:{id:Provider}){
- const src=brandIcons[id]
+// API providers resell other vendors' models, so prefer the model's own logo
+// (e.g. DeepSeek for a DeepSeek model served by Fireworks) and fall back to
+// the provider logo when the family is unknown.
+function SymbolIcon({id,model}:{id:Provider,model?:string}){
+ const brand=model&&!isCli(id)?modelBrand(model):undefined
+ const key=brand&&modelIcons[brand]?brand:id
+ const src=(brand&&modelIcons[brand])||brandIcons[id]
  return src
-   ?<img className="provider-icon" data-provider={id} alt="" src={src} draggable={false}/>
+   ?<img className="provider-icon" data-provider={key} alt="" src={src} draggable={false}/>
    :<Sparkles className="provider-icon fallback-icon"/>
+}
+// Model list rows show the model's brand only; unknown families stay blank.
+function ModelIcon({model}:{model:string}){
+ const brand=modelBrand(model)
+ const src=brand&&modelIcons[brand]
+ return src?<img className="provider-icon" data-provider={brand} alt="" src={src} draggable={false}/>:null
 }
 function Tooltip(){
  const [target,setTarget]=useState<HTMLElement|null>(null)
@@ -541,6 +553,9 @@ function App({system}:{system:Lang}){
  const keyRequired=!keyDraft.trim()&&!localBase(baseDraft)&&(!apiChoice||!installed.includes(apiChoice.id)||baseChanged)
  const defaultLabel=models.find(m=>m.id===defaultName||Object.values(m.variants).includes(defaultName||''))?.label||defaultName
  const modelName=model?shortModelName(selected?.label||model):defaultLabel?shortModelName(defaultLabel.replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|none|persistent)\)$/i,'')):t.default
+ // Resolve the logo from the selected model only; never mix in the provider
+ // default label, otherwise a hand-typed id would inherit the default's brand.
+ const brandText=selected?selected.id+' '+selected.label:model||defaultLabel||''
  const result=!!answer||busy
  function choose(id:string){
    save(provider,id);setModel(id);setPanel(null);setError('');requestAnimationFrame(focus)
@@ -643,7 +658,7 @@ function App({system}:{system:Lang}){
        <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
        <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
      </>}
-     <button data-tip={t.provider+' · '+t.model} className={'picker '+(panel==='picker'?'selected':'')} disabled={result||preparing} onClick={()=>toggle('picker')}><SymbolIcon id={provider}/><span className="pick-text"><span className="pick-provider">{providerName(provider)}</span>{!result&&<><span className="pick-sep">·</span><span className="pick-model">{modelName}</span></>}</span>{!result&&<ChevronDown className="caret"/>}</button>
+     <button data-tip={t.provider+' · '+t.model} className={'picker '+(panel==='picker'?'selected':'')} disabled={result||preparing} onClick={()=>toggle('picker')}><SymbolIcon id={provider} model={brandText}/><span className="pick-text"><span className="pick-provider">{providerName(provider)}</span>{!result&&<><span className="pick-sep">·</span><span className="pick-model">{modelName}</span></>}</span>{!result&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
        onClick={()=>toggle('effort')}><Brain/>{levelName(effort)||automaticText}<ChevronDown className="caret"/></button>}
@@ -715,7 +730,7 @@ function App({system}:{system:Lang}){
       <div className="search"><Search/><input autoFocus value={query} placeholder={t.search} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>
       <div className="list">
         {!query&&<button data-tip={t.default} onClick={()=>choose('')}>{t.default} <small className="default-info">{defaultInfo}</small><div className="space"/>{!model&&<Check/>}</button>}
-        {shown.map(m=><button data-tip={t.use+' · '+m.label} key={m.id} onClick={()=>chooseModel(m)}>{m.label}<div className="space"/>{selected===m&&<Check/>}</button>)}
+        {shown.map(m=><button data-tip={t.use+' · '+m.label} key={m.id} onClick={()=>chooseModel(m)}>{!isCli(provider)&&<ModelIcon model={m.id+' '+m.label}/>}{m.label}<div className="space"/>{selected===m&&<Check/>}</button>)}
         {!shown.length&&query.trim()&&<button data-tip={t.use} onClick={()=>choose(query.trim())}>{t.use} · {query.trim()}</button>}
         {loading&&<p>{t.loading}</p>}
       </div>

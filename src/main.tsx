@@ -35,7 +35,7 @@ import {QuotaRows,useQuotas} from './quotas'
 import {automaticEffort,cliProviders,isCli,levels,useModels,type CliProvider,type Provider,type Model} from './models'
 import {useCatalog,type CatalogProvider} from './catalog'
 import {formatDuration,MAX_IMAGE_BYTES,MAX_VIDEO_BYTES,mediaKind,readImage,readVideo,type Attachment} from './media'
-type Panel = 'language'|'settings'|'provider'|'models'|'effort'|'web'|'catalog'|'apikey'|null
+type Panel = 'language'|'settings'|'picker'|'effort'|'web'|'catalog'|'apikey'|null
 const webModes = ['off','auto','deep'] as const
 type WebMode = typeof webModes[number]
 const webIcons = {off:GlobeLock,auto:Globe,deep:Telescope}
@@ -260,6 +260,7 @@ function App({system}:{system:Lang}){
  const [model,setModel]=useState(pref(provider))
 
  const [query,setQuery]=useState('')
+ const providerTabs=useRef<HTMLDivElement>(null)
  const languageButton=useRef<HTMLButtonElement>(null)
  function backToSettings(){
    setPanel('settings')
@@ -290,8 +291,8 @@ function App({system}:{system:Lang}){
  const WebIcon=webIcons[web]
  const [showGreetings,setShowGreetings]=useState(()=>pref('showGreetings','on')==='on')
  const [showQuotas,setShowQuotas]=useState(()=>pref('showQuotas','on')==='on')
- const quotas=useQuotas(installed.filter(isCli),showQuotas&&panel==='provider')
- const {models,loading,defaults}=useModels(installed,provider,panel==='models'||panel==='provider'||panel==='effort')
+ const quotas=useQuotas(installed.filter(isCli),showQuotas&&panel==='picker')
+ const {models,loading,defaults}=useModels(installed,provider,panel==='picker'||panel==='effort')
  const apiProviders=installed.filter(p=>!isCli(p))
  const providerName=(id:Provider)=>isCli(id)?names[id]:catalog.find(p=>p.id===id)?.name||pref('apiName:'+id)||id
  const defaultName=defaults[provider]
@@ -359,10 +360,12 @@ function App({system}:{system:Lang}){
     clearQuestion()
     requestAnimationFrame(focus)
  }
- function changeProvider(p:Provider){
+ function changeProvider(p:Provider,close=true){
     if(reading.current){generation.current++;reading.current=false;setPreparing(false)}
     setAttachment(null)
-    setProvider(p);save('provider',p);setModel(pref(p));setPanel(null);setError('');focus()
+    setQuery('')
+    setProvider(p);save('provider',p);setModel(pref(p));setError('')
+    if(close){setPanel(null);focus()}
  }
  async function bind(key:string){
     try{await invoke('shortcut',{key});setHotkey(key);save('hotkey',key);setError('')}
@@ -446,12 +449,29 @@ function App({system}:{system:Lang}){
     if(t){t.style.height='0';t.style.height=Math.min(t.scrollHeight,126)+'px'}
  },[text,panel,busy,answer,placeholder])
  useEffect(()=>{
+    const el=providerTabs.current
+    if(panel!=='picker'||!el)return
+    const wheel=(e:WheelEvent)=>{
+      if(el.scrollWidth<=el.clientWidth)return
+      const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
+      if(!delta)return
+      e.preventDefault()
+      el.scrollLeft+=delta
+    }
+    el.addEventListener('wheel',wheel,{passive:false})
+    return ()=>el.removeEventListener('wheel',wheel)
+ },[panel])
+ useEffect(()=>{
+    if(panel!=='picker')return
+    providerTabs.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
+ },[panel,provider,apiProviders.length])
+ useEffect(()=>{
    function handle(e:KeyboardEvent){
       if(e.key==='Escape'){
         e.preventDefault()
         if(panel==='language'){backToSettings();return}
         if(panel==='apikey'){setApiChoice(null);setPanel('catalog');return}
-        if(panel==='catalog'){setPanel('provider');return}
+        if(panel==='catalog'){setPanel('picker');return}
         if(panel){setPanel(null);requestAnimationFrame(focus)}
         else {stop();void invoke('hide')}
       }
@@ -623,8 +643,7 @@ function App({system}:{system:Lang}){
        <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
        <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
      </>}
-     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||preparing||!!attachment} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{providerName(provider)}{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
-     {!result&&<button className={'model '+(panel==='models'?'selected':'')} onClick={()=>toggle('models')} data-tip={!model&&defaultName?t.default+' · '+defaultName:t.model}><span>{modelName}</span><ChevronDown className="caret"/></button>}
+     <button data-tip={t.provider+' · '+t.model} className={'picker '+(panel==='picker'?'selected':'')} disabled={result||preparing} onClick={()=>toggle('picker')}><SymbolIcon id={provider}/><span className="pick-text"><span className="pick-provider">{providerName(provider)}</span>{!result&&<><span className="pick-sep">·</span><span className="pick-model">{modelName}</span></>}</span>{!result&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
        onClick={()=>toggle('effort')}><Brain/>{levelName(effort)||automaticText}<ChevronDown className="caret"/></button>}
@@ -660,18 +679,51 @@ function App({system}:{system:Lang}){
         </button>
       })}
     </section>}
-    {panel==='provider'&&<section className="menu">
-      {cliProviders.map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)||preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
-        {showQuotas&&installed.includes(p)&&<QuotaRows locale={locale} entry={quotas[p]}/>}</div>)}
-      {apiProviders.length>0&&<div className="api-group">
-        <p className="group-title">{t.apiProviders}</p>
-        {apiProviders.map(p=><div className="service" key={p}><button data-tip={providerName(p)+' · '+t.use} disabled={preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{providerName(p)}<div className="space"/>{defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{p===provider&&<Check/>}</button></div>)}
-      </div>}
-      <button className="add-provider" onClick={()=>{setCatalogQuery('');setApiChoice(null);setPanel('catalog')}}><Plus/>{t.addProvider}</button>
+    {panel==='picker'&&<section className="menu picker-menu">
+      <div className="provider-bar">
+      <div ref={providerTabs} className="provider-tabs" role="tablist" aria-label={t.provider} onKeyDown={e=>{
+        if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return
+        const tabs=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        const index=tabs.indexOf(e.target as HTMLButtonElement)
+        if(index<0)return
+        e.preventDefault()
+        const rtl=lang==='ar'
+        const next=e.key==='Home'?0:e.key==='End'?tabs.length-1
+          :index+(e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1)*(rtl&&e.key!=='ArrowUp'&&e.key!=='ArrowDown'?-1:1)
+        tabs[(next+tabs.length)%tabs.length]?.focus()
+      }}>
+        {cliProviders.map(p=>{
+          const ready=installed.includes(p)
+          return <button key={p} role="tab" aria-selected={p===provider} className={'provider-tab'+(p===provider?' active':'')}
+            disabled={!ready||preparing||!!attachment}
+            data-tip={menuName(p)+' · '+(ready?(attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.use):blocked.includes(p)?t.unverified:t.missing)}
+            onClick={()=>changeProvider(p,false)}>
+            <SymbolIcon id={p}/>{names[p]}{!ready&&<small>{blocked.includes(p)?t.unverified:t.missing}</small>}
+          </button>
+        })}
+        {apiProviders.map(p=><button key={p} role="tab" aria-selected={p===provider} className={'provider-tab'+(p===provider?' active':'')}
+          disabled={preparing||!!attachment}
+          data-tip={providerName(p)+' · '+(attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.use)}
+          onClick={()=>changeProvider(p,false)}>
+          <SymbolIcon id={p}/>{providerName(p)}
+        </button>)}
+      </div>
+      <button className="provider-tab add-tab" disabled={!!attachment} aria-label={t.addProvider}
+        data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.addProvider}
+        onClick={()=>{setCatalogQuery('');setApiChoice(null);setPanel('catalog')}}><Plus/></button>
+      </div>
+      <div className="search"><Search/><input autoFocus value={query} placeholder={t.search} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>
+      <div className="list">
+        {!query&&<button data-tip={t.default} onClick={()=>choose('')}>{t.default} <small className="default-info">{defaultInfo}</small><div className="space"/>{!model&&<Check/>}</button>}
+        {shown.map(m=><button data-tip={t.use+' · '+m.label} key={m.id} onClick={()=>chooseModel(m)}>{m.label}<div className="space"/>{selected===m&&<Check/>}</button>)}
+        {!shown.length&&query.trim()&&<button data-tip={t.use} onClick={()=>choose(query.trim())}>{t.use} · {query.trim()}</button>}
+        {loading&&<p>{t.loading}</p>}
+      </div>
+      {showQuotas&&installed.includes(provider)&&isCli(provider)&&<QuotaRows locale={locale} entry={quotas[provider]}/>}
       <p className="usage">{t.cost}</p>
     </section>}
     {panel==='catalog'&&<section className="menu">
-      <button className="back" data-tip={t.back+' · Esc'} onClick={()=>setPanel('provider')}><ArrowLeft/>{t.addProvider}</button>
+      <button className="back" data-tip={t.back+' · Esc'} onClick={()=>setPanel('picker')}><ArrowLeft/>{t.addProvider}</button>
       <div className="search"><Search/><input autoFocus value={catalogQuery} placeholder={t.searchProviders} onChange={e=>setCatalogQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&shownProviders.length)chooseApi(shownProviders[0])}}/></div>
       <div className="list">
         {shownProviders.map(p=><button key={p.id} data-tip={p.name+' · '+(installed.includes(p.id)?t.configured:t.use)} onClick={()=>chooseApi(p)}>
@@ -717,15 +769,6 @@ function App({system}:{system:Lang}){
           <button key={level} data-tip={level?t.effort+' · '+levelName(level):t.default} onClick={()=>chooseEffort(level)}>
             {levelName(level)||t.auto}{!level&&<small className="default-info">{autoLabel||t.unknownLevel}</small>}<div className="space"/>{level===effort&&<Check/>}
           </button>)}
-      </div>
-    </section>}
-    {panel==='models'&&<section className="menu">
-      <div className="search"><Search/><input autoFocus value={query} placeholder={t.search} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>
-      <div className="list">
-      {!query&&<button data-tip={t.default} onClick={()=>choose('')}>{t.default} <small className="default-info">{defaultInfo}</small><div className="space"/>{!model&&<Check/>}</button>}
-      {shown.map(m=><button data-tip={t.use+' · '+m.label} key={m.id} onClick={()=>chooseModel(m)}>{m.label}<div className="space"/>{selected===m&&<Check/>}</button>)}
-      {!shown.length&&query.trim()&&<button data-tip={t.use} onClick={()=>choose(query.trim())}>{t.use} · {query.trim()}</button>}
-      {loading&&<p>{t.loading}</p>}
       </div>
     </section>}
    </>}

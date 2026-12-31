@@ -150,5 +150,6 @@
   "apiKeyMissing": "Gib einen API-Schlüssel für diesen Anbieter ein.",
   "noVision": "Das ausgewählte Modell akzeptiert keine Bilder.",
   "apiBase": "Gib eine gültige https-Basis-URL ein (http ist nur für localhost erlaubt).",
-  "apiBaseChanged": "Die Basis-URL wurde geändert. Der alte Schlüssel wird nicht an die neue Adresse gesendet; gib den API-Schlüssel zum Speichern erneut ein."
+  "apiBaseChanged": "Die Basis-URL wurde geändert. Der alte Schlüssel wird nicht an die neue Adresse gesendet; gib den API-Schlüssel zum Speichern erneut ein.",
+  "apiKeyMismatch": "Der gespeicherte API-Schlüssel ist an eine andere Adresse gebunden. Gib den Schlüssel erneut ein."
 }

@@ -150,5 +150,6 @@
   "apiKeyMissing": "Saisissez une clé API pour ce fournisseur.",
   "noVision": "Le modèle sélectionné n'accepte pas les images.",
   "apiBase": "Saisissez une URL de base https valide (http n'est autorisé que pour localhost).",
-  "apiBaseChanged": "L'URL de base a changé. L'ancienne clé ne sera pas envoyée à la nouvelle adresse ; saisissez à nouveau la clé API pour enregistrer."
+  "apiBaseChanged": "L'URL de base a changé. L'ancienne clé ne sera pas envoyée à la nouvelle adresse ; saisissez à nouveau la clé API pour enregistrer.",
+  "apiKeyMismatch": "La clé API enregistrée est liée à une autre adresse. Saisissez-la à nouveau."
 }

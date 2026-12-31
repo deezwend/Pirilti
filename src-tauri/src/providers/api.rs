@@ -293,10 +293,39 @@ fn commit_config(temp: &Path) -> Result<(), String> {
     fs::rename(temp, data_dir().join("api.json")).map_err(|_| "@error".to_string())
 }
 
-fn restore_key(provider: &str, previous: Option<&str>) {
+/// A stored key is bound to the endpoint it was confirmed for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct StoredKey {
+    base: String,
+    key: String,
+}
+
+fn parse_blob(bytes: &[u8]) -> Option<StoredKey> {
+    let text = String::from_utf8(bytes.to_vec()).ok()?;
+    let stored: StoredKey = serde_json::from_str(text.trim_end_matches('\0')).ok()?;
+    (valid_base(&stored.base) && !stored.key.is_empty() && stored.key.len() <= 500)
+        .then_some(stored)
+}
+
+/// Returns the key only when it belongs to this exact endpoint.
+fn key_for_endpoint(stored: Option<StoredKey>, base: &str) -> Result<String, &'static str> {
+    match stored {
+        Some(stored) => {
+            if stored.base.trim_end_matches('/') == base.trim_end_matches('/') {
+                Ok(stored.key)
+            } else {
+                Err("@apiKeyMismatch")
+            }
+        }
+        None if is_local(base) => Ok(String::new()),
+        None => Err("@apiKeyMissing"),
+    }
+}
+
+fn restore_key(provider: &str, previous: Option<&StoredKey>) {
     match previous {
-        Some(key) => {
-            let _ = key_write(provider, key);
+        Some(stored) => {
+            let _ = key_write(provider, &stored.base, &stored.key);
         }
         None => {
             let _ = key_delete(provider);
@@ -316,9 +345,13 @@ fn target(provider: &str) -> Vec<u16> {
         .collect()
 }
 
-fn key_write(provider: &str, key: &str) -> Result<(), String> {
+fn key_write(provider: &str, base: &str, key: &str) -> Result<(), String> {
     let mut name = target(provider);
-    let mut blob = key.as_bytes().to_vec();
+    let stored = StoredKey {
+        base: base.to_owned(),
+        key: key.to_owned(),
+    };
+    let mut blob = serde_json::to_vec(&stored).map_err(|_| "@error".to_string())?;
     let cred = CREDENTIALW {
         Type: CRED_TYPE_GENERIC,
         TargetName: name.as_mut_ptr(),
@@ -334,7 +367,7 @@ fn key_write(provider: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn key_read(provider: &str) -> Option<String> {
+fn key_read(provider: &str) -> Option<StoredKey> {
     let name = target(provider);
     let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
     let ok = unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr) };
@@ -348,19 +381,10 @@ fn key_read(provider: &str) -> Option<String> {
         let bytes = unsafe {
             std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize)
         };
-        String::from_utf8(bytes.to_vec())
-            .ok()
-            .or_else(|| {
-                let units: Vec<u16> = bytes
-                    .chunks_exact(2)
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                    .collect();
-                String::from_utf16(&units).ok()
-            })
-            .map(|s| s.trim_end_matches('\0').to_owned())
+        parse_blob(bytes)
     };
     unsafe { CredFree(ptr as *const _) };
-    value.filter(|s| !s.is_empty())
+    value
 }
 
 fn key_delete(provider: &str) -> Result<(), String> {
@@ -425,11 +449,11 @@ fn store_key(provider: &str, key: &str, base: &str) -> Result<(), String> {
     // Pin the confirmed endpoint so a later catalog change never redirects the key.
     config
         .providers
-        .insert(provider.to_owned(), ProviderConfig { base });
+        .insert(provider.to_owned(), ProviderConfig { base: base.clone() });
     let previous = key_read(provider);
     let temp = write_config_temp(&config)?;
     if !key.is_empty() {
-        if key_write(provider, &key).is_err() {
+        if key_write(provider, &base, &key).is_err() {
             let _ = fs::remove_file(&temp);
             return Err("@error".into());
         }
@@ -437,7 +461,7 @@ fn store_key(provider: &str, key: &str, base: &str) -> Result<(), String> {
     if commit_config(&temp).is_err() {
         let _ = fs::remove_file(&temp);
         // Never leave a new key paired with the previous endpoint.
-        restore_key(provider, previous.as_deref());
+        restore_key(provider, previous.as_ref());
         return Err("@error".into());
     }
     Ok(())
@@ -475,7 +499,7 @@ fn remove_key(provider: &str) -> Result<(), String> {
     }
     if commit_config(&temp).is_err() {
         let _ = fs::remove_file(&temp);
-        restore_key(provider, previous.as_deref());
+        restore_key(provider, previous.as_ref());
         return Err("@error".into());
     }
     Ok(())
@@ -641,10 +665,7 @@ fn ask_with_timeout(
         .map(|c| c.base.trim_end_matches('/').to_owned())
         .filter(|b| valid_base(b))
         .ok_or_else(|| "@error".to_string())?;
-    let key = key_read(provider).unwrap_or_default();
-    if key.is_empty() && !is_local(&base) {
-        return Err("@apiKeyMissing".into());
-    }
+    let key = key_for_endpoint(key_read(provider), &base).map_err(str::to_owned)?;
     let prompt = SearchMode::Off.prompt(provider, &req.prompt, req.name.as_deref());
     let content = if frames.is_empty() {
         json!(prompt)
@@ -1391,6 +1412,34 @@ mod tests {
         );
         assert!(config.is_dir(), "the previous config entry must stay untouched");
         assert!(!folder.join("api.json.tmp").exists());
+    }
+
+    #[test]
+    fn key_is_bound_to_its_endpoint() {
+        let stored = StoredKey {
+            base: "https://old.example.test/v1".into(),
+            key: "secret".into(),
+        };
+        assert_eq!(
+            key_for_endpoint(Some(stored.clone()), "https://old.example.test/v1").unwrap(),
+            "secret"
+        );
+        assert_eq!(
+            key_for_endpoint(Some(stored.clone()), "https://new.example.test/v1").unwrap_err(),
+            "@apiKeyMismatch"
+        );
+        assert_eq!(
+            key_for_endpoint(None, "https://new.example.test/v1").unwrap_err(),
+            "@apiKeyMissing"
+        );
+        assert_eq!(
+            key_for_endpoint(None, "http://127.0.0.1:1234/v1").unwrap(),
+            ""
+        );
+        let blob = serde_json::to_vec(&stored).unwrap();
+        assert_eq!(parse_blob(&blob), Some(stored));
+        assert!(parse_blob(b"sk-plain-legacy-key").is_none());
+        assert!(parse_blob(br#"{"base":"http://remote.example.test","key":"x"}"#).is_none());
     }
 
     #[test]

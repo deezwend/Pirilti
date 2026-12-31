@@ -150,5 +150,6 @@
   "apiKeyMissing": "Wprowadź klucz API dla tego dostawcy.",
   "noVision": "Wybrany model nie obsługuje obrazów.",
   "apiBase": "Wprowadź prawidłowy bazowy URL https (http jest dozwolony tylko dla localhost).",
-  "apiBaseChanged": "Bazowy URL uległ zmianie. Stary klucz nie zostanie wysłany na nowy adres; wprowadź ponownie klucz API, aby zapisać."
+  "apiBaseChanged": "Bazowy URL uległ zmianie. Stary klucz nie zostanie wysłany na nowy adres; wprowadź ponownie klucz API, aby zapisać.",
+  "apiKeyMismatch": "Zapisany klucz API jest powiązany z innym adresem. Wprowadź klucz ponownie."
 }

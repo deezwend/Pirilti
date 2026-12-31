@@ -150,5 +150,6 @@
   "apiKeyMissing": "Introduce una clave de API para este proveedor.",
   "noVision": "El modelo seleccionado no acepta imágenes.",
   "apiBase": "Introduce una URL base https válida (http solo se permite para localhost).",
-  "apiBaseChanged": "La URL base cambió. La clave anterior no se enviará a la nueva dirección; introduce de nuevo la clave de API para guardar."
+  "apiBaseChanged": "La URL base cambió. La clave anterior no se enviará a la nueva dirección; introduce de nuevo la clave de API para guardar.",
+  "apiKeyMismatch": "La clave de API guardada está vinculada a otra dirección. Introdúcela de nuevo."
 }

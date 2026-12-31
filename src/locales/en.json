@@ -150,5 +150,6 @@
   "apiKeyMissing": "Enter an API key for this provider.",
   "noVision": "The selected model doesn't accept images.",
   "apiBase": "Enter a valid https base URL (http is only allowed for localhost).",
-  "apiBaseChanged": "The base URL changed. The old key won't be sent to the new address; enter the API key again to save."
+  "apiBaseChanged": "The base URL changed. The old key won't be sent to the new address; enter the API key again to save.",
+  "apiKeyMismatch": "The stored API key is bound to a different address. Enter the key again."
 }

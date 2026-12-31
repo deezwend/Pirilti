@@ -193,5 +193,6 @@
   "apiKeyMissing": "Bu sağlayıcı için bir API anahtarı gir.",
   "noVision": "Seçilen model görsel kabul etmiyor.",
   "apiBase": "Geçerli bir https adresi gir (http yalnızca localhost için kullanılabilir).",
-  "apiBaseChanged": "Temel adres değişti. Eski anahtar yeni adrese gönderilmez; kaydetmek için API anahtarını yeniden gir."
+  "apiBaseChanged": "Temel adres değişti. Eski anahtar yeni adrese gönderilmez; kaydetmek için API anahtarını yeniden gir.",
+  "apiKeyMismatch": "Kayıtlı API anahtarı farklı bir adrese bağlı. Anahtarı yeniden gir."
 }

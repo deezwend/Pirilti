@@ -278,19 +278,21 @@ function EffortSlider({choices,effort,automaticText,autoLabel,modelName,canAuto,
  return <section className="menu reasoning-slider" aria-label={t.effort}>
    <div className="effort-head">
      <div className="effort-heading">
-       <strong>{current}</strong>
+       <strong key={current}>{current}</strong>
        <small><bdi>{modelName}</bdi></small>
      </div>
      {canAuto&&<button className="effort-reset" aria-label={t.auto} data-tip={t.auto+(autoLabel?' · '+autoLabel:'')} onClick={reset}><RotateCcw/></button>}
    </div>
    {stops.length>1?<div className="effort-row">
      <div className="effort-track" style={{'--fill':fill+'%'} as CSSProperties}>
+       <span className="effort-fill" aria-hidden="true"/>
        <div className="effort-dots" aria-hidden="true">
          {stops.map((level,i)=><span key={level||'auto'} className={i===index?'active':''}/>)}
        </div>
        <input autoFocus type="range" min={0} max={stops.length-1} step={1} value={index}
          aria-label={t.effort} aria-valuetext={current}
          onChange={e=>select(stops[+e.target.value])}/>
+       <span className="effort-thumb" aria-hidden="true" style={{left:`calc(${fill}% + ${14-fill*0.28}px)`}}/>
      </div>
      {showMax&&<button className="effort-max" aria-label={topLabel} data-tip={t.effort+' · '+topLabel} onClick={()=>select(top)}><InfinityIcon/></button>}
    </div>:<button className="effort-single" aria-pressed={effort===choices[0]} onClick={()=>select(choices[0])}>

@@ -213,3 +213,25 @@ article pre,article code{direction:ltr;unicode-bidi:isolate}
 .language-grid button:first-child small{display:inline;margin-inline-start:12px;font-size:13px}
 .language-grid button svg:last-child{margin-inline-start:auto}
 @media(max-width:420px){.language-grid{grid-template-columns:1fr}}
+
+.card:not(.light) .provider-icon[data-provider="openai"],.card:not(.light) .provider-icon[data-provider="xai"],.card:not(.light) .provider-icon[data-provider="groq"]{filter:invert(1)}
+.fallback-icon{color:var(--dim)}
+.provider-label{overflow:hidden;text-overflow:ellipsis}
+.api-group{border-top:1px solid var(--line);margin-top:5px;padding-top:4px}
+.group-title{font-size:11.5px;font-weight:650;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);margin:7px 6px 4px}
+.menu .add-provider{margin-top:6px;border-top:1px solid var(--line);border-radius:0;padding-top:6px;height:42px;color:var(--soft)}
+.menu .add-provider svg{width:16px}
+.menu .catalog-refresh{height:30px;margin-top:4px;justify-content:flex-start;padding:0 6px}
+.menu .catalog-refresh small{font-weight:520}
+.menu .catalog-refresh svg{width:14px}
+.api-key-panel .key-form{display:flex;flex-direction:column}
+.api-key-panel .setting{flex-wrap:wrap;min-height:0;padding-block:8px}
+.key-field{flex:1 1 100%;width:100%;margin-top:2px}
+.key-field input{height:36px;font-size:13px}
+.key-hint{margin:-2px 4px 8px;font-size:12px;line-height:1.5;color:var(--dim);font-weight:520}
+.key-actions{display:flex;align-items:center;gap:8px;margin:6px 4px 4px}
+.pill.primary{background:var(--fg);color:var(--flip);border-color:transparent}
+.pill.primary:not(:disabled):hover{background:var(--fg);color:var(--flip);opacity:.9}
+.pill.danger{color:#e89650;border-color:var(--line)}
+.pill.danger svg{width:15px}
+.menu .list .provider-label{min-width:0}

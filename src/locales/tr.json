@@ -176,5 +176,21 @@
   "open": "Pırıltı’yı aç",
   "quit": "Çıkış",
   "describe": "Bu görseli açıkla.",
-  "describeVideo": "Bu videoyu açıkla."
+  "describeVideo": "Bu videoyu açıkla.",
+  "apiProviders": "API sağlayıcıları",
+  "addProvider": "Sağlayıcı ekle",
+  "configured": "Eklendi",
+  "searchProviders": "Sağlayıcı ara",
+  "apiKey": "API anahtarı",
+  "apiKeyPlaceholder": "API anahtarını yapıştır",
+  "apiKeyHint": "Anahtar uygulama dosyalarında değil, Windows Kimlik Bilgileri'nde saklanır.",
+  "baseUrl": "Temel adres",
+  "apiNote": "Sorular doğrudan sağlayıcının API'sine gider ve kullanım başına ücretlendirilebilir.",
+  "save": "Kaydet",
+  "removeProvider": "Sağlayıcıyı kaldır",
+  "catalogError": "Sağlayıcı kataloğu yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+  "apiKeyError": "API anahtarı reddedildi. Anahtarı kontrol edip tekrar dene.",
+  "apiKeyMissing": "Bu sağlayıcı için bir API anahtarı gir.",
+  "noVision": "Seçilen model görsel kabul etmiyor.",
+  "apiBase": "Geçerli bir http veya https adresi gir."
 }

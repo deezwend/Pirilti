@@ -133,5 +133,21 @@
   "open": "Abrir Pırıltı",
   "quit": "Salir",
   "describe": "Describe esta imagen.",
-  "describeVideo": "Describe este vídeo."
+  "describeVideo": "Describe este vídeo.",
+  "apiProviders": "Proveedores de API",
+  "addProvider": "Añadir proveedor",
+  "configured": "Configurado",
+  "searchProviders": "Buscar proveedores",
+  "apiKey": "Clave de API",
+  "apiKeyPlaceholder": "Pega tu clave de API",
+  "apiKeyHint": "La clave se guarda en el Administrador de credenciales de Windows, no en los archivos de la aplicación.",
+  "baseUrl": "URL base",
+  "apiNote": "Las preguntas van directamente a la API del proveedor y pueden facturarse por uso.",
+  "save": "Guardar",
+  "removeProvider": "Quitar proveedor",
+  "catalogError": "No se pudo cargar el catálogo de proveedores. Comprueba tu conexión e inténtalo de nuevo.",
+  "apiKeyError": "Clave de API rechazada. Comprueba la clave e inténtalo de nuevo.",
+  "apiKeyMissing": "Introduce una clave de API para este proveedor.",
+  "noVision": "El modelo seleccionado no acepta imágenes.",
+  "apiBase": "Introduce una URL base http o https válida."
 }

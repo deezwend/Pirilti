@@ -133,5 +133,21 @@
   "open": "Apri Pırıltı",
   "quit": "Esci",
   "describe": "Descrivi questa immagine.",
-  "describeVideo": "Descrivi questo video."
+  "describeVideo": "Descrivi questo video.",
+  "apiProviders": "Provider API",
+  "addProvider": "Aggiungi provider",
+  "configured": "Configurato",
+  "searchProviders": "Cerca provider",
+  "apiKey": "Chiave API",
+  "apiKeyPlaceholder": "Incolla la chiave API",
+  "apiKeyHint": "La chiave è salvata in Gestione credenziali di Windows, non nei file dell'app.",
+  "baseUrl": "URL di base",
+  "apiNote": "Le domande vanno direttamente all'API del provider e possono essere addebitate a consumo.",
+  "save": "Salva",
+  "removeProvider": "Rimuovi provider",
+  "catalogError": "Impossibile caricare il catalogo dei provider. Controlla la connessione e riprova.",
+  "apiKeyError": "Chiave API rifiutata. Controlla la chiave e riprova.",
+  "apiKeyMissing": "Inserisci una chiave API per questo provider.",
+  "noVision": "Il modello selezionato non accetta immagini.",
+  "apiBase": "Inserisci un URL di base http o https valido."
 }

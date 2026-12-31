@@ -1,0 +1,973 @@
+use super::{decode_frames, valid_model, Model, Request, SearchMode, Update};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io::{BufRead, BufReader},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tauri::ipc::Channel;
+use windows_sys::Win32::Security::Credentials::{
+    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
+    CRED_TYPE_GENERIC,
+};
+
+const CATALOG_URL: &str = "https://models.dev/api.json";
+const CATALOG_TTL: u64 = 86_400;
+const TIMEOUT: u64 = 180;
+
+/// Providers whose catalog entry has no explicit base URL but exposes an
+/// OpenAI-compatible endpoint at a well-known address.
+fn builtin_base(id: &str) -> Option<&'static str> {
+    match id {
+        "openai" => Some("https://api.openai.com/v1"),
+        "groq" => Some("https://api.groq.com/openai/v1"),
+        "mistral" => Some("https://api.mistral.ai/v1"),
+        "xai" => Some("https://api.x.ai/v1"),
+        "cerebras" => Some("https://api.cerebras.ai/v1"),
+        "togetherai" => Some("https://api.together.xyz/v1"),
+        "deepinfra" => Some("https://api.deepinfra.com/v1/openai"),
+        "perplexity" => Some("https://api.perplexity.ai"),
+        "cohere" => Some("https://api.cohere.ai/compatibility/v1"),
+        "google" => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+        "anthropic" => Some("https://api.anthropic.com/v1"),
+        _ => None,
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CatalogModel {
+    id: String,
+    name: String,
+    #[serde(default)]
+    reasoning: bool,
+    #[serde(default)]
+    vision: bool,
+    #[serde(default)]
+    context: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct CatalogProvider {
+    id: String,
+    name: String,
+    api: String,
+    #[serde(default)]
+    env: Option<String>,
+    #[serde(default)]
+    key_required: bool,
+    models: Vec<CatalogModel>,
+}
+
+/// Provider summary sent to the webview; model rows come from `models`.
+#[derive(Serialize, Clone)]
+pub struct CatalogInfo {
+    id: String,
+    name: String,
+    api: String,
+    env: Option<String>,
+    key_required: bool,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct CatalogFile {
+    fetched: u64,
+    providers: Vec<CatalogProvider>,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct ProviderConfig {
+    #[serde(default)]
+    base: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct ApiConfig {
+    #[serde(default)]
+    providers: BTreeMap<String, ProviderConfig>,
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn data_dir() -> PathBuf {
+    env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| super::home().join("AppData/Local"))
+        .join("Pirilti")
+}
+
+fn is_local(base: &str) -> bool {
+    reqwest::Url::parse(base)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]"))
+}
+
+fn text_list(v: &Value) -> Vec<&str> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// Keeps only text-capable models of OpenAI-compatible providers.
+fn trim(root: &Value) -> Vec<CatalogProvider> {
+    let mut providers = Vec::new();
+    let Some(map) = root.as_object() else {
+        return providers;
+    };
+    for (key, p) in map {
+        let id = p["id"].as_str().filter(|s| !s.is_empty()).unwrap_or(key);
+        let npm = p["npm"].as_str().unwrap_or("");
+        let base = p["api"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| builtin_base(id).map(str::to_owned));
+        let compatible = matches!(
+            npm,
+            "@ai-sdk/openai-compatible" | "@ai-sdk/openai" | "@openrouter/ai-sdk-provider"
+        ) || builtin_base(id).is_some();
+        let Some(api) = base.filter(|b| valid_base(b)) else {
+            continue;
+        };
+        if !compatible || !valid_provider(id) {
+            continue;
+        }
+        let mut models = Vec::new();
+        for m in p["models"].as_object().into_iter().flatten().map(|(_, m)| m) {
+            let input = text_list(&m["modalities"]["input"]);
+            let output = text_list(&m["modalities"]["output"]);
+            if !output.contains(&"text") || !input.contains(&"text") {
+                continue;
+            }
+            let Some(mid) = m["id"].as_str().filter(|s| valid_model(s)) else {
+                continue;
+            };
+            models.push(CatalogModel {
+                id: mid.to_owned(),
+                name: m["name"].as_str().unwrap_or(mid).to_owned(),
+                reasoning: m["reasoning"] == true,
+                vision: input.contains(&"image"),
+                context: m["limit"]["context"].as_u64(),
+            });
+        }
+        if models.is_empty() {
+            continue;
+        }
+        models.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        providers.push(CatalogProvider {
+            id: id.to_owned(),
+            name: p["name"].as_str().unwrap_or(id).to_owned(),
+            key_required: !is_local(&api),
+            env: p["env"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(Value::as_str)
+                .map(str::to_owned),
+            api,
+            models,
+        });
+    }
+    providers.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    providers
+}
+
+fn fetch_catalog() -> Result<Vec<CatalogProvider>, String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(40))
+        .user_agent(concat!("pirilti/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|_| "@error".to_string())?;
+    let response = client
+        .get(CATALOG_URL)
+        .send()
+        .map_err(|_| "@error".to_string())?;
+    if !response.status().is_success() {
+        return Err("@error".into());
+    }
+    let root: Value = response.json().map_err(|_| "@error".to_string())?;
+    let providers = trim(&root);
+    if providers.is_empty() {
+        return Err("@error".into());
+    }
+    Ok(providers)
+}
+
+/// Returns the trimmed models.dev catalog, refreshing it at most once a day.
+/// Falls back to the last saved copy when the network is unavailable.
+pub(super) fn catalog(refresh: bool) -> Vec<CatalogProvider> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let file = data_dir().join("catalog.json");
+    let cached: Option<CatalogFile> = fs::read(&file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    if !refresh {
+        if let Some(current) = &cached {
+            if !current.providers.is_empty()
+                && now_secs().saturating_sub(current.fetched) < CATALOG_TTL
+            {
+                return current.providers.clone();
+            }
+        }
+    }
+    match fetch_catalog() {
+        Ok(providers) => {
+            let _ = fs::create_dir_all(data_dir());
+            let doc = CatalogFile {
+                fetched: now_secs(),
+                providers: providers.clone(),
+            };
+            if let Ok(bytes) = serde_json::to_vec(&doc) {
+                let _ = fs::write(&file, bytes);
+            }
+            providers
+        }
+        Err(_) => cached.map(|c| c.providers).unwrap_or_default(),
+    }
+}
+
+fn valid_provider(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
+}
+
+fn valid_base(s: &str) -> bool {
+    s.len() <= 300
+        && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+        && reqwest::Url::parse(s)
+            .map(|u| {
+                matches!(u.scheme(), "http" | "https")
+                    && u.host_str().is_some()
+                    && u.username().is_empty()
+                    && u.password().is_none()
+            })
+            .unwrap_or(false)
+}
+
+fn read_config() -> ApiConfig {
+    fs::read(data_dir().join("api.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_config(config: &ApiConfig) -> Result<(), String> {
+    fs::create_dir_all(data_dir()).map_err(|_| "@error".to_string())?;
+    let bytes = serde_json::to_vec(config).map_err(|_| "@error".to_string())?;
+    fs::write(data_dir().join("api.json"), bytes).map_err(|_| "@error".to_string())
+}
+
+/// Provider ids the user has configured.
+pub(super) fn configured() -> Vec<String> {
+    read_config().providers.into_keys().collect()
+}
+
+fn target(provider: &str) -> Vec<u16> {
+    format!("pirilti:api:{provider}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+fn key_write(provider: &str, key: &str) -> Result<(), String> {
+    let mut name = target(provider);
+    let mut blob = key.as_bytes().to_vec();
+    let cred = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        TargetName: name.as_mut_ptr(),
+        CredentialBlobSize: blob.len() as u32,
+        CredentialBlob: blob.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        ..Default::default()
+    };
+    let ok = unsafe { CredWriteW(&cred, 0) };
+    if ok == 0 {
+        return Err("@error".into());
+    }
+    Ok(())
+}
+
+fn key_read(provider: &str) -> Option<String> {
+    let name = target(provider);
+    let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
+    let ok = unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr) };
+    if ok == 0 || ptr.is_null() {
+        return None;
+    }
+    let cred = unsafe { &*ptr };
+    let value = if cred.CredentialBlob.is_null() || cred.CredentialBlobSize == 0 {
+        None
+    } else {
+        let bytes = unsafe {
+            std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize)
+        };
+        String::from_utf8(bytes.to_vec())
+            .ok()
+            .or_else(|| {
+                let units: Vec<u16> = bytes
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
+                String::from_utf16(&units).ok()
+            })
+            .map(|s| s.trim_end_matches('\0').to_owned())
+    };
+    unsafe { CredFree(ptr as *const _) };
+    value.filter(|s| !s.is_empty())
+}
+
+fn key_delete(provider: &str) {
+    let name = target(provider);
+    unsafe { CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) };
+}
+
+#[tauri::command]
+pub async fn api_catalog(refresh: bool) -> Vec<CatalogInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        catalog(refresh)
+            .into_iter()
+            .map(|p| CatalogInfo {
+                id: p.id,
+                name: p.name,
+                api: p.api,
+                env: p.env,
+                key_required: p.key_required,
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn api_set_key(
+    provider: String,
+    key: String,
+    base: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !valid_provider(&provider) {
+            return Err("@error".into());
+        }
+        let key = key.trim().to_owned();
+        if key.len() > 500 || key.chars().any(char::is_control) {
+            return Err("@error".into());
+        }
+        let base = base
+            .map(|b| b.trim().trim_end_matches('/').to_owned())
+            .filter(|b| !b.is_empty());
+        if let Some(url) = &base {
+            if !valid_base(url) {
+                return Err("@apiBase".into());
+            }
+        }
+        let list = catalog(false);
+        let entry = list
+            .iter()
+            .find(|p| p.id == provider)
+            .ok_or("@error".to_string())?;
+        let mut config = read_config();
+        let already = config.providers.contains_key(&provider);
+        if key.is_empty() && !already && entry.key_required {
+            return Err("@apiKeyMissing".into());
+        }
+        if !key.is_empty() {
+            key_write(&provider, &key)?;
+        }
+        config
+            .providers
+            .insert(provider, ProviderConfig { base });
+        write_config(&config)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| "@error".to_string())?
+}
+
+#[tauri::command]
+pub async fn api_remove_key(provider: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !valid_provider(&provider) {
+            return Err("@error".into());
+        }
+        key_delete(&provider);
+        let mut config = read_config();
+        config.providers.remove(&provider);
+        write_config(&config)
+    })
+    .await
+    .map_err(|_| "@error".to_string())?
+}
+
+pub(super) fn models(provider: &str) -> Vec<Model> {
+    let list = catalog(false);
+    let Some(entry) = list.iter().find(|p| p.id == provider) else {
+        return vec![];
+    };
+    entry
+        .models
+        .iter()
+        .map(|m| Model {
+            id: m.id.clone(),
+            label: m.name.clone(),
+            levels: if m.reasoning {
+                ["low", "medium", "high"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                vec![]
+            },
+            default_effort: None,
+            vision: m.vision,
+        })
+        .collect()
+}
+
+pub(super) fn default_model(provider: &str) -> Option<String> {
+    let list = catalog(false);
+    list.iter()
+        .find(|p| p.id == provider)?
+        .models
+        .first()
+        .map(|m| m.name.clone())
+}
+
+fn short(text: &str) -> String {
+    text.chars().take(260).collect()
+}
+
+fn completion_text(v: &Value) -> Option<String> {
+    let content = &v["choices"][0]["message"]["content"];
+    if let Some(text) = content.as_str() {
+        return Some(text.to_owned());
+    }
+    let parts: Vec<&str> = content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(""))
+    }
+}
+
+fn api_error(status: u16, body: &str) -> String {
+    let detail = serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| {
+            v["error"]["message"]
+                .as_str()
+                .or_else(|| v["message"].as_str())
+                .or_else(|| v["error"].as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| body.trim().to_owned());
+    let detail = short(&detail);
+    if matches!(status, 401 | 403) {
+        format!("@apiKeyError {detail}")
+    } else {
+        format!("@error {detail}")
+    }
+}
+
+/// Reads one SSE line and returns its content delta when present.
+fn sse_delta(line: &str) -> Option<Result<String, String>> {
+    let data = line.trim().strip_prefix("data:")?.trim();
+    if data == "[DONE]" {
+        return None;
+    }
+    let v: Value = serde_json::from_str(data).ok()?;
+    if let Some(message) = v["error"]["message"].as_str() {
+        return Some(Err(format!("@error {}", short(message))));
+    }
+    v["choices"][0]["delta"]["content"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(|s| Ok(s.to_owned()))
+}
+
+pub(super) fn ask(
+    req: Request,
+    flag: Arc<AtomicBool>,
+    output: Channel<Update>,
+) -> Result<String, String> {
+    let provider = req.provider.as_str();
+    let list = catalog(false);
+    let entry = list.iter().find(|p| p.id == provider).ok_or("@error")?;
+    let model = if req.model.trim().is_empty() {
+        entry
+            .models
+            .first()
+            .map(|m| m.id.clone())
+            .ok_or("@error")?
+    } else {
+        req.model.trim().to_owned()
+    };
+    if !valid_model(&model) {
+        return Err("@error".into());
+    }
+    let vision = entry
+        .models
+        .iter()
+        .find(|m| m.id == model)
+        .is_some_and(|m| m.vision);
+    let frames = decode_frames(&req.images)?;
+    if !frames.is_empty() && !vision {
+        return Err("@noVision".into());
+    }
+    let base = read_config()
+        .providers
+        .get(provider)
+        .and_then(|c| c.base.clone())
+        .unwrap_or_else(|| entry.api.clone());
+    let base = base.trim_end_matches('/').to_owned();
+    let key = key_read(provider).unwrap_or_default();
+    if key.is_empty() && entry.key_required && !is_local(&base) {
+        return Err("@apiKeyMissing".into());
+    }
+    let prompt = SearchMode::Off.prompt(provider, &req.prompt, req.name.as_deref());
+    let content = if frames.is_empty() {
+        json!(prompt)
+    } else {
+        use base64::Engine as _;
+        let mut parts = vec![json!({"type":"text","text":prompt})];
+        for (bytes, ext) in &frames {
+            let mime = if *ext == "png" {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            parts.push(json!({
+                "type":"image_url",
+                "image_url":{"url":format!("data:{mime};base64,{data}")}
+            }));
+        }
+        Value::Array(parts)
+    };
+    let mut body = json!({
+        "model": model,
+        "stream": true,
+        "messages": [{"role":"user","content":content}],
+    });
+    let effort = req
+        .effort
+        .as_deref()
+        .filter(|s| matches!(*s, "low" | "medium" | "high"))
+        .map(str::to_owned);
+    if let Some(level) = &effort {
+        body["reasoning_effort"] = json!(level);
+    }
+    let body_with = body.to_string();
+    let body_plain = {
+        let mut plain = body.clone();
+        if let Some(map) = plain.as_object_mut() {
+            map.remove("reasoning_effort");
+        }
+        plain.to_string()
+    };
+    let url = format!("{base}/chat/completions");
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|_| "@error".to_string())?;
+    let (tx, rx) = mpsc::channel::<Result<String, String>>();
+    thread::spawn(move || {
+        let send = |body: &str| {
+            let mut request = client
+                .post(&url)
+                .header("Content-Type", "application/json")
+                .body(body.to_owned());
+            if !key.is_empty() {
+                request = request.bearer_auth(&key);
+            }
+            request.send()
+        };
+        let mut response = match send(&body_with) {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
+                return;
+            }
+        };
+        // Some compatible servers reject reasoning_effort; retry once without it.
+        if matches!(response.status().as_u16(), 400 | 422) && body_with != body_plain {
+            response = match send(&body_plain) {
+                Ok(r) => r,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
+                    return;
+                }
+            };
+        }
+        let status = response.status();
+        if !status.is_success() {
+            let text = response.text().unwrap_or_default();
+            let _ = tx.send(Err(api_error(status.as_u16(), &text)));
+            return;
+        }
+        let json_response = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("application/json"));
+        if json_response {
+            let text = response.text().unwrap_or_default();
+            match serde_json::from_str::<Value>(&text).ok().and_then(|v| completion_text(&v)) {
+                Some(answer) if !answer.is_empty() => {
+                    let _ = tx.send(Ok(answer));
+                }
+                _ => {
+                    let _ = tx.send(Err(api_error(200, &text)));
+                }
+            }
+            return;
+        }
+        for line in BufReader::new(response).lines().map_while(Result::ok) {
+            match sse_delta(&line) {
+                Some(Ok(delta)) => {
+                    if tx.send(Ok(delta)).is_err() {
+                        break;
+                    }
+                }
+                Some(Err(error)) => {
+                    let _ = tx.send(Err(error));
+                    break;
+                }
+                None => {
+                    if line.trim().strip_prefix("data:").map(str::trim) == Some("[DONE]") {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let now = Instant::now();
+    let mut answer = String::new();
+    let mut last_send = Instant::now() - Duration::from_secs(1);
+    let mut failure = None;
+    loop {
+        if flag.load(Ordering::Acquire) {
+            return Err("@error".into());
+        }
+        if now.elapsed().as_secs() >= TIMEOUT {
+            return Err("@timeout".into());
+        }
+        match rx.recv_timeout(Duration::from_millis(60)) {
+            Ok(Ok(delta)) => {
+                answer.push_str(&delta);
+                if last_send.elapsed().as_millis() >= 40 {
+                    let _ = output.send(Update::Answer(answer.clone()));
+                    last_send = Instant::now();
+                }
+            }
+            Ok(Err(error)) => failure = Some(error),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(_) => (),
+        }
+    }
+    if answer.trim().is_empty() {
+        return Err(failure.unwrap_or_else(|| "@error".into()));
+    }
+    Ok(answer.trim().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Tests that point LOCALAPPDATA at a temporary folder must not overlap.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn trims_catalog_to_openai_compatible_text_models() {
+        let root = json!({
+            "demo": {
+                "id": "demo",
+                "name": "Demo",
+                "api": "https://api.demo.test/v1",
+                "npm": "@ai-sdk/openai-compatible",
+                "env": ["DEMO_API_KEY"],
+                "models": {
+                    "demo-chat": {
+                        "id": "demo-chat",
+                        "name": "Demo Chat",
+                        "reasoning": true,
+                        "modalities": {"input": ["text", "image"], "output": ["text"]}
+                    },
+                    "demo-embed": {
+                        "id": "demo-embed",
+                        "modalities": {"input": ["text"], "output": ["embedding"]}
+                    },
+                    "demo-audio": {
+                        "id": "demo-audio",
+                        "modalities": {"input": ["audio"], "output": ["text"]}
+                    }
+                }
+            },
+            "openai": {
+                "id": "openai",
+                "name": "OpenAI",
+                "npm": "@ai-sdk/openai",
+                "env": ["OPENAI_API_KEY"],
+                "models": {
+                    "gpt-test": {
+                        "id": "gpt-test",
+                        "name": "GPT Test",
+                        "reasoning": false,
+                        "modalities": {"input": ["text"], "output": ["text"]}
+                    }
+                }
+            },
+            "local": {
+                "id": "local",
+                "name": "Local",
+                "api": "http://127.0.0.1:1234/v1",
+                "npm": "@ai-sdk/openai-compatible",
+                "models": {
+                    "local-model": {
+                        "id": "local-model",
+                        "modalities": {"input": ["text"], "output": ["text"]}
+                    }
+                }
+            },
+            "other": {
+                "id": "other",
+                "name": "Other",
+                "api": "https://other.test/v1",
+                "npm": "@ai-sdk/anthropic",
+                "models": {
+                    "claude": {
+                        "id": "claude",
+                        "modalities": {"input": ["text"], "output": ["text"]}
+                    }
+                }
+            }
+        });
+        let list = trim(&root);
+        let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["demo", "local", "openai"]);
+        let demo = list.iter().find(|p| p.id == "demo").unwrap();
+        assert_eq!(demo.env.as_deref(), Some("DEMO_API_KEY"));
+        assert!(demo.key_required);
+        assert_eq!(demo.models.len(), 1);
+        assert!(demo.models[0].reasoning);
+        assert!(demo.models[0].vision);
+        let openai = list.iter().find(|p| p.id == "openai").unwrap();
+        assert_eq!(openai.api, "https://api.openai.com/v1");
+        let local = list.iter().find(|p| p.id == "local").unwrap();
+        assert!(!local.key_required);
+    }
+
+    #[test]
+    #[ignore = "downloads the models.dev catalog"]
+    fn local_catalog() {
+        let list = catalog(true);
+        println!("{} providers", list.len());
+        assert!(list.len() > 100);
+        assert!(list.iter().any(|p| p.id == "openrouter"));
+        assert!(list
+            .iter()
+            .any(|p| p.id == "openai" && p.api == "https://api.openai.com/v1"));
+        assert!(list.iter().all(|p| !p.models.is_empty()));
+    }
+
+    #[test]
+    fn validates_inputs() {
+        assert!(valid_provider("openai"));
+        assert!(valid_provider("lmstudio"));
+        assert!(!valid_provider("Bad/Id"));
+        assert!(valid_base("https://api.example.test/v1"));
+        assert!(valid_base("http://127.0.0.1:1234/v1"));
+        assert!(!valid_base("ftp://example.test"));
+        assert!(!valid_base("https://user:pass@example.test"));
+        assert!(!valid_base("https://example.test/v 1"));
+    }
+
+    #[test]
+    fn parses_sse_lines() {
+        let line = "data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}";
+        assert_eq!(sse_delta(line), Some(Ok("Mer".into())));
+        assert_eq!(sse_delta("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}"), None);
+        assert_eq!(sse_delta("data: [DONE]"), None);
+        assert_eq!(sse_delta(": keep-alive"), None);
+        let error = sse_delta("data: {\"error\":{\"message\":\"quota\"}}").unwrap();
+        assert_eq!(error, Err("@error quota".into()));
+    }
+
+    fn read_request(stream: &mut std::net::TcpStream) -> String {
+        use std::io::Read;
+        let mut data = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut expected = None;
+        loop {
+            let n = stream.read(&mut chunk).unwrap();
+            if n == 0 {
+                break;
+            }
+            data.extend_from_slice(&chunk[..n]);
+            if expected.is_none() {
+                if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    expected = Some(pos + 4 + length);
+                }
+            }
+            if expected.is_some_and(|total| data.len() >= total) {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&data).into_owned()
+    }
+
+    fn respond(stream: &mut std::net::TcpStream, status: &str, content_type: &str, body: &str) {
+        use std::io::Write;
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+        stream.flush().unwrap();
+    }
+
+    fn mock_catalog(dir: &std::path::Path, port: u16) {
+        let folder = dir.join("Pirilti");
+        fs::create_dir_all(&folder).unwrap();
+        let provider = json!({
+            "id": "mock",
+            "name": "Mock",
+            "api": format!("http://127.0.0.1:{port}/v1"),
+            "env": null,
+            "key_required": false,
+            "models": [{
+                "id": "mock-model",
+                "name": "Mock Model",
+                "reasoning": true,
+                "vision": true,
+                "context": null
+            }]
+        });
+        let doc = json!({"fetched": now_secs(), "providers": [provider]});
+        fs::write(folder.join("catalog.json"), serde_json::to_vec(&doc).unwrap()).unwrap();
+    }
+
+    fn mock_request(model: &str, effort: Option<&str>, images: Vec<String>) -> Request {
+        Request {
+            provider: "mock".into(),
+            search: SearchMode::Off,
+            name: None,
+            model: model.into(),
+            effort: effort.map(str::to_owned),
+            prompt: "Merhaba".into(),
+            images,
+            id: 1,
+        }
+    }
+
+    #[test]
+    fn streams_answers_from_a_local_endpoint() {
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            assert!(request.contains("\"stream\":true"));
+            assert!(request.contains("\"model\":\"mock-model\""));
+            assert!(!request.to_lowercase().contains("reasoning_effort"));
+            respond(
+                &mut stream,
+                "200 OK",
+                "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"haba\"}}]}\n\ndata: [DONE]\n\n",
+            );
+        });
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), port);
+        env::set_var("LOCALAPPDATA", dir.path());
+        let answer = ask(
+            mock_request("mock-model", None, vec![]),
+            Arc::default(),
+            Channel::new(|_| Ok(())),
+        )
+        .unwrap();
+        assert_eq!(answer, "Merhaba");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn retries_without_effort_and_sends_vision_parts() {
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut first, _) = listener.accept().unwrap();
+            let request = read_request(&mut first);
+            assert!(request.contains("\"reasoning_effort\":\"high\""));
+            respond(
+                &mut first,
+                "400 Bad Request",
+                "application/json",
+                "{\"error\":{\"message\":\"unsupported reasoning_effort\"}}",
+            );
+            let (mut second, _) = listener.accept().unwrap();
+            let retry = read_request(&mut second);
+            assert!(!retry.to_lowercase().contains("reasoning_effort"));
+            assert!(retry.contains("image_url"));
+            assert!(retry.contains("data:image/png;base64,"));
+            respond(
+                &mut second,
+                "200 OK",
+                "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Tamam\"}}]}\n\ndata: [DONE]\n\n",
+            );
+        });
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), port);
+        env::set_var("LOCALAPPDATA", dir.path());
+        use base64::Engine as _;
+        let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nrest");
+        let answer = ask(
+            mock_request("mock-model", Some("high"), vec![png]),
+            Arc::default(),
+            Channel::new(|_| Ok(())),
+        )
+        .unwrap();
+        assert_eq!(answer, "Tamam");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn formats_errors() {
+        assert!(api_error(401, r#"{"error":{"message":"bad key"}}"#).starts_with("@apiKeyError"));
+        let other = api_error(500, r#"{"error":{"message":"boom"}}"#);
+        assert_eq!(other, "@error boom");
+    }
+}

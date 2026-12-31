@@ -260,6 +260,7 @@ function App({system}:{system:Lang}){
  const [model,setModel]=useState(pref(provider))
 
  const [query,setQuery]=useState('')
+ const providerTabs=useRef<HTMLDivElement>(null)
  const languageButton=useRef<HTMLButtonElement>(null)
  function backToSettings(){
    setPanel('settings')
@@ -362,6 +363,7 @@ function App({system}:{system:Lang}){
  function changeProvider(p:Provider,close=true){
     if(reading.current){generation.current++;reading.current=false;setPreparing(false)}
     setAttachment(null)
+    setQuery('')
     setProvider(p);save('provider',p);setModel(pref(p));setError('')
     if(close){setPanel(null);focus()}
  }
@@ -446,6 +448,23 @@ function App({system}:{system:Lang}){
     const t=input.current
     if(t){t.style.height='0';t.style.height=Math.min(t.scrollHeight,126)+'px'}
  },[text,panel,busy,answer,placeholder])
+ useEffect(()=>{
+    const el=providerTabs.current
+    if(panel!=='picker'||!el)return
+    const wheel=(e:WheelEvent)=>{
+      if(el.scrollWidth<=el.clientWidth)return
+      const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
+      if(!delta)return
+      e.preventDefault()
+      el.scrollLeft+=delta
+    }
+    el.addEventListener('wheel',wheel,{passive:false})
+    return ()=>el.removeEventListener('wheel',wheel)
+ },[panel])
+ useEffect(()=>{
+    if(panel!=='picker')return
+    providerTabs.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
+ },[panel,provider,apiProviders.length])
  useEffect(()=>{
    function handle(e:KeyboardEvent){
       if(e.key==='Escape'){
@@ -624,7 +643,7 @@ function App({system}:{system:Lang}){
        <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
        <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
      </>}
-     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider+' · '+t.model} className={'picker '+(panel==='picker'?'selected':'')} disabled={result||preparing||!!attachment} onClick={()=>toggle('picker')}><SymbolIcon id={provider}/><span className="pick-text"><span className="pick-provider">{providerName(provider)}</span>{!result&&<><span className="pick-sep">·</span><span className="pick-model">{modelName}</span></>}</span>{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
+     <button data-tip={t.provider+' · '+t.model} className={'picker '+(panel==='picker'?'selected':'')} disabled={result||preparing} onClick={()=>toggle('picker')}><SymbolIcon id={provider}/><span className="pick-text"><span className="pick-provider">{providerName(provider)}</span>{!result&&<><span className="pick-sep">·</span><span className="pick-model">{modelName}</span></>}</span>{!result&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
        onClick={()=>toggle('effort')}><Brain/>{levelName(effort)||automaticText}<ChevronDown className="caret"/></button>}
@@ -661,7 +680,8 @@ function App({system}:{system:Lang}){
       })}
     </section>}
     {panel==='picker'&&<section className="menu picker-menu">
-      <div className="provider-tabs" role="tablist" aria-label={t.provider} onKeyDown={e=>{
+      <div className="provider-bar">
+      <div ref={providerTabs} className="provider-tabs" role="tablist" aria-label={t.provider} onKeyDown={e=>{
         if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return
         const tabs=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
         const index=tabs.indexOf(e.target as HTMLButtonElement)
@@ -675,17 +695,21 @@ function App({system}:{system:Lang}){
         {cliProviders.map(p=>{
           const ready=installed.includes(p)
           return <button key={p} role="tab" aria-selected={p===provider} className={'provider-tab'+(p===provider?' active':'')}
-            disabled={!ready||preparing} data-tip={menuName(p)+' · '+(ready?t.use:blocked.includes(p)?t.unverified:t.missing)}
+            disabled={!ready||preparing||!!attachment}
+            data-tip={menuName(p)+' · '+(ready?(attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.use):blocked.includes(p)?t.unverified:t.missing)}
             onClick={()=>changeProvider(p,false)}>
             <SymbolIcon id={p}/>{names[p]}{!ready&&<small>{blocked.includes(p)?t.unverified:t.missing}</small>}
           </button>
         })}
         {apiProviders.map(p=><button key={p} role="tab" aria-selected={p===provider} className={'provider-tab'+(p===provider?' active':'')}
-          disabled={preparing} data-tip={providerName(p)+' · '+t.use} onClick={()=>changeProvider(p,false)}>
+          disabled={preparing||!!attachment}
+          data-tip={providerName(p)+' · '+(attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.use)}
+          onClick={()=>changeProvider(p,false)}>
           <SymbolIcon id={p}/>{providerName(p)}
         </button>)}
-        <button className="provider-tab add-tab" data-tip={t.addProvider} aria-label={t.addProvider}
-          onClick={()=>{setCatalogQuery('');setApiChoice(null);setPanel('catalog')}}><Plus/></button>
+      </div>
+      <button className="provider-tab add-tab" data-tip={t.addProvider} aria-label={t.addProvider}
+        onClick={()=>{setCatalogQuery('');setApiChoice(null);setPanel('catalog')}}><Plus/></button>
       </div>
       <div className="search"><Search/><input autoFocus value={query} placeholder={t.search} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>
       <div className="list">

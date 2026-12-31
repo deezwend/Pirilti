@@ -22,8 +22,12 @@
   "keys": "Enter sendet, Umschalt + Enter fügt eine Zeile ein. Esc löscht Frage und Antwort. Der Dienst kann einen Verlauf speichern.",
   "ask": "Was möchtest du wissen?",
   "imageAsk": "Frag etwas zu diesem Bild…",
+  "videoAsk": "Stelle eine Frage zu diesem Video…",
   "image": "Bild hinzufügen",
+  "video": "Video hinzufügen",
+  "attach": "Bild oder Video hinzufügen",
   "remove": "Bild entfernen",
+  "removeVideo": "Video entfernen",
   "thinking": "Denke nach…",
   "provider": "KI-Dienst wählen",
   "model": "Modell wählen",
@@ -57,7 +61,9 @@
   "badShortcut": "Tastenkürzel nicht verfügbar. Wähle ein anderes.",
   "fallback": "Neues Tastenkürzel",
   "imageSize": "PNG oder JPG bis 8 MB wählen.",
-  "onlyCodex": "Wähle ChatGPT für Bilder.",
+  "videoSize": "Wähle ein MP4, WebM oder MOV bis 100 MB.",
+  "videoError": "Das Video konnte nicht geöffnet werden. Versuche eine andere Datei.",
+  "onlyCodex": "Wähle ChatGPT, um ein Bild oder Video anzuhängen.",
   "copyError": "Kopieren fehlgeschlagen. Text markieren und Strg + C drücken.",
   "error": "Fehler. Prüfe Anmeldung und Modell.",
   "timeout": "Zeitüberschreitung. Versuche es erneut.",
@@ -71,5 +77,6 @@
   "day": "Täglich",
   "open": "Pırıltı öffnen",
   "quit": "Beenden",
-  "describe": "Beschreibe dieses Bild."
+  "describe": "Beschreibe dieses Bild.",
+  "describeVideo": "Beschreibe dieses Video."
 }

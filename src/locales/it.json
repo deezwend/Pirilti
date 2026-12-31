@@ -22,8 +22,12 @@
   "keys": "Invio per inviare, Maiusc + Invio per andare a capo. Esc cancella domanda e risposta. Il servizio può conservare la cronologia.",
   "ask": "Cosa vuoi sapere?",
   "imageAsk": "Fai una domanda sull’immagine…",
+  "videoAsk": "Fai una domanda su questo video…",
   "image": "Aggiungi immagine",
+  "video": "Aggiungi video",
+  "attach": "Aggiungi immagine o video",
   "remove": "Rimuovi immagine",
+  "removeVideo": "Rimuovi video",
   "thinking": "Sto pensando…",
   "provider": "Scegli servizio IA",
   "model": "Scegli modello",
@@ -57,7 +61,9 @@
   "badShortcut": "Scorciatoia non disponibile. Scegline un’altra.",
   "fallback": "Nuova scorciatoia",
   "imageSize": "Scegli un PNG o JPG fino a 8 MB.",
-  "onlyCodex": "Seleziona ChatGPT per allegare immagini.",
+  "videoSize": "Scegli un MP4, WebM o MOV fino a 100 MB.",
+  "videoError": "Impossibile aprire il video. Prova con un altro file.",
+  "onlyCodex": "Seleziona ChatGPT per allegare un’immagine o un video.",
   "copyError": "Copia non riuscita. Seleziona il testo e premi Ctrl + C.",
   "error": "Errore. Verifica l’accesso e il modello.",
   "timeout": "Tempo scaduto. Riprova.",
@@ -71,5 +77,6 @@
   "day": "Giornaliera",
   "open": "Apri Pırıltı",
   "quit": "Esci",
-  "describe": "Descrivi questa immagine."
+  "describe": "Descrivi questa immagine.",
+  "describeVideo": "Descrivi questo video."
 }

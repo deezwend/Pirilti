@@ -22,8 +22,12 @@
   "keys": "Enter ile gönder, Shift + Enter ile satır ekle. Esc soru ve yanıtı temizler. Hizmet kendi geçmişini tutabilir.",
   "ask": "Aklında ne var?",
   "imageAsk": "Bu görselle ilgili bir şey sor…",
+  "videoAsk": "Bu videoyla ilgili bir şey sor…",
   "image": "Görsel ekle",
+  "video": "Video ekle",
+  "attach": "Görsel veya video ekle",
   "remove": "Görseli kaldır",
+  "removeVideo": "Videoyu kaldır",
   "thinking": "Düşünüyor…",
   "provider": "Yapay zekâ hizmetini seç",
   "model": "Model seç",
@@ -57,7 +61,9 @@
   "badShortcut": "Bu kısayol kullanılamıyor. Başka bir kısayol seç.",
   "fallback": "Yeni kısayol",
   "imageSize": "En fazla 8 MB boyutunda PNG veya JPG seç.",
-  "onlyCodex": "Görsel eklemek için ChatGPT seç.",
+  "videoSize": "En fazla 100 MB boyutunda MP4, WebM veya MOV seç.",
+  "videoError": "Video açılamadı. Başka bir dosya dene.",
+  "onlyCodex": "Görsel veya video eklemek için ChatGPT seç.",
   "copyError": "Kopyalanamadı. Metni seçip Ctrl + C kullanabilirsin.",
   "error": "İşlem başarısız. Oturumu ve model seçimini kontrol et.",
   "timeout": "Yanıt süresi doldu. Tekrar dene.",
@@ -71,5 +77,6 @@
   "day": "Günlük",
   "open": "Pırıltı’yı aç",
   "quit": "Çıkış",
-  "describe": "Bu görseli açıkla."
+  "describe": "Bu görseli açıkla.",
+  "describeVideo": "Bu videoyu açıkla."
 }

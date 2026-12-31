@@ -22,8 +22,12 @@
   "keys": "Entrée pour envoyer, Maj + Entrée pour ajouter une ligne. Échap efface la question et la réponse. Le service peut garder un historique.",
   "ask": "Que voulez-vous savoir ?",
   "imageAsk": "Posez une question sur cette image…",
+  "videoAsk": "Pose une question sur cette vidéo…",
   "image": "Ajouter une image",
+  "video": "Ajouter une vidéo",
+  "attach": "Ajouter une image ou une vidéo",
   "remove": "Retirer l’image",
+  "removeVideo": "Retirer la vidéo",
   "thinking": "Réflexion…",
   "provider": "Choisir le service IA",
   "model": "Choisir le modèle",
@@ -57,7 +61,9 @@
   "badShortcut": "Raccourci indisponible. Choisissez-en un autre.",
   "fallback": "Nouveau raccourci",
   "imageSize": "Choisissez un PNG ou JPG de 8 Mo maximum.",
-  "onlyCodex": "Sélectionnez ChatGPT pour joindre une image.",
+  "videoSize": "Choisis un MP4, WebM ou MOV jusqu’à 100 Mo.",
+  "videoError": "Impossible d’ouvrir la vidéo. Essaie un autre fichier.",
+  "onlyCodex": "Choisis ChatGPT pour joindre une image ou une vidéo.",
   "copyError": "Copie impossible. Sélectionnez le texte puis Ctrl + C.",
   "error": "Échec. Vérifiez votre connexion et le modèle.",
   "timeout": "Délai dépassé. Réessayez.",
@@ -71,5 +77,6 @@
   "day": "Quotidien",
   "open": "Ouvrir Pırıltı",
   "quit": "Quitter",
-  "describe": "Décris cette image."
+  "describe": "Décris cette image.",
+  "describeVideo": "Décris cette vidéo."
 }

@@ -22,8 +22,12 @@
   "keys": "Enter wysyła, Shift + Enter dodaje wiersz. Esc usuwa pytanie i odpowiedź. Usługa może przechowywać historię.",
   "ask": "O co chcesz zapytać?",
   "imageAsk": "Zapytaj o obraz…",
+  "videoAsk": "Zapytaj o to wideo…",
   "image": "Dodaj obraz",
+  "video": "Dodaj wideo",
+  "attach": "Dodaj obraz lub wideo",
   "remove": "Usuń obraz",
+  "removeVideo": "Usuń wideo",
   "thinking": "Myślę…",
   "provider": "Wybierz usługę AI",
   "model": "Wybierz model",
@@ -57,7 +61,9 @@
   "badShortcut": "Skrót niedostępny. Wybierz inny.",
   "fallback": "Nowy skrót",
   "imageSize": "Wybierz PNG lub JPG do 8 MB.",
-  "onlyCodex": "Wybierz ChatGPT, aby dodać obraz.",
+  "videoSize": "Wybierz plik MP4, WebM lub MOV o rozmiarze do 100 MB.",
+  "videoError": "Nie udało się otworzyć wideo. Spróbuj innego pliku.",
+  "onlyCodex": "Wybierz ChatGPT, aby dołączyć obraz lub wideo.",
   "copyError": "Nie udało się skopiować. Zaznacz tekst i naciśnij Ctrl + C.",
   "error": "Błąd. Sprawdź konto i model.",
   "timeout": "Upłynął czas oczekiwania. Spróbuj ponownie.",
@@ -71,5 +77,6 @@
   "day": "Dzienny",
   "open": "Otwórz Pırıltı",
   "quit": "Zakończ",
-  "describe": "Opisz ten obraz."
+  "describe": "Opisz ten obraz.",
+  "describeVideo": "Opisz to wideo."
 }

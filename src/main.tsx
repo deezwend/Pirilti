@@ -357,7 +357,7 @@ function App({system}:{system:Lang}){
  const activeModel=selected??(model?undefined:models[0])
  const vision=provider==='codex'||(apiProvider&&!!activeModel?.vision)
  const commonLevels=!model&&provider!=='agy'&&models.length
-   ?models[0].levels.filter(k=>models.every(m=>m.levels.includes(k))):[]
+   ?models[0].levels.filter(k=>provider==='claude'||models.every(m=>m.levels.includes(k))):[]
  const choices=selected?.levels??commonLevels
  const variant=selected?.levels.find(k=>selected.variants[k]===model)
  const effortKey='effort:'+provider+':'+(selected?.id??model)

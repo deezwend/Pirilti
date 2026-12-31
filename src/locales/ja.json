@@ -149,5 +149,6 @@
   "apiKeyError": "APIキーが拒否されました。キーを確認してもう一度お試しください。",
   "apiKeyMissing": "このプロバイダーのAPIキーを入力してください。",
   "noVision": "選択したモデルは画像に対応していません。",
-  "apiBase": "有効な https のベースURLを入力してください（http は localhost のみ許可）。"
+  "apiBase": "有効な https のベースURLを入力してください（http は localhost のみ許可）。",
+  "apiBaseChanged": "ベースURLが変更されました。古いキーは新しいアドレスに送信されません。保存するにはAPIキーを再入力してください。"
 }

@@ -149,5 +149,6 @@
   "apiKeyError": "Clave de API rechazada. Comprueba la clave e inténtalo de nuevo.",
   "apiKeyMissing": "Introduce una clave de API para este proveedor.",
   "noVision": "El modelo seleccionado no acepta imágenes.",
-  "apiBase": "Introduce una URL base https válida (http solo se permite para localhost)."
+  "apiBase": "Introduce una URL base https válida (http solo se permite para localhost).",
+  "apiBaseChanged": "La URL base cambió. La clave anterior no se enviará a la nueva dirección; introduce de nuevo la clave de API para guardar."
 }

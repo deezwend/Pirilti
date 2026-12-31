@@ -271,6 +271,7 @@ function App({system}:{system:Lang}){
  const [apiChoice,setApiChoice]=useState<CatalogProvider|null>(null)
  const [keyDraft,setKeyDraft]=useState('')
  const [baseDraft,setBaseDraft]=useState('')
+ const [storedBase,setStoredBase]=useState('')
  const [savingKey,setSavingKey]=useState(false)
  const nameField=useRef<HTMLInputElement>(null)
  const [nameDraft,setNameDraft]=useState(()=>cleanName(pref('displayName')))
@@ -377,8 +378,10 @@ function App({system}:{system:Lang}){
     const code=message.split(' ',1)[0].slice(1)
     return message.startsWith('@')&&Object.hasOwn(t,code)?t[code as keyof typeof t]+message.slice(code.length+1):message
  }
- function chooseApi(p:CatalogProvider){
-    setApiChoice(p);setKeyDraft('');setBaseDraft(pref('apiBase:'+p.id)||p.api);setPanel('apikey')
+ async function chooseApi(p:CatalogProvider){
+    const pinned=await invoke<string|null>('api_base',{provider:p.id}).catch(()=>null)
+    setApiChoice(p);setKeyDraft('');setStoredBase(pinned||'')
+    setBaseDraft(pinned||pref('apiBase:'+p.id)||p.api);setPanel('apikey')
  }
  async function saveKey(){
     if(!apiChoice||savingKey)return
@@ -387,8 +390,7 @@ function App({system}:{system:Lang}){
       const trimmed=baseDraft.trim().replace(/\/+$/,'')
       await invoke('api_set_key',{provider:apiChoice.id,key:keyDraft,base:trimmed})
       save('apiName:'+apiChoice.id,apiChoice.name)
-      if(trimmed!==apiChoice.api.replace(/\/+$/,''))save('apiBase:'+apiChoice.id,trimmed)
-      else localStorage.removeItem('apiBase:'+apiChoice.id)
+      save('apiBase:'+apiChoice.id,trimmed)
       await reloadInstalled()
       const id=apiChoice.id
       setApiChoice(null);setKeyDraft('');setError('')
@@ -514,6 +516,9 @@ function App({system}:{system:Lang}){
  const shown=models.filter(m=>[m.label,m.id,...Object.values(m.variants)].some(s=>s.toLowerCase().includes(search)))
  const catalogSearch=catalogQuery.trim().toLowerCase()
  const shownProviders=catalog.filter(p=>[p.name,p.id].some(s=>s.toLowerCase().includes(catalogSearch)))
+ const baseNow=baseDraft.trim().replace(/\/+$/,'')
+ const baseChanged=!!apiChoice&&installed.includes(apiChoice.id)&&!!storedBase&&baseNow!==storedBase.replace(/\/+$/,'')
+ const keyRequired=!keyDraft.trim()&&!localBase(baseDraft)&&(!apiChoice||!installed.includes(apiChoice.id)||baseChanged)
  const defaultLabel=models.find(m=>m.id===defaultName||Object.values(m.variants).includes(defaultName||''))?.label||defaultName
  const modelName=model?shortModelName(selected?.label||model):defaultLabel?shortModelName(defaultLabel.replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|none|persistent)\)$/i,'')):t.default
  const result=!!answer||busy
@@ -695,11 +700,12 @@ function App({system}:{system:Lang}){
               onChange={e=>setBaseDraft(e.target.value)}/>
           </div>
         </div>
+        {baseChanged&&<p className="key-hint warn">{t.apiBaseChanged}</p>}
         <p className="key-hint">{t.apiNote}</p>
         <div className="key-actions">
           {installed.includes(apiChoice.id)&&<button type="button" className="pill danger" onClick={()=>void removeProvider(apiChoice.id)}><Trash2/>{t.removeProvider}</button>}
           <div className="space"/>
-          <button type="submit" className="pill primary" disabled={savingKey||(!keyDraft.trim()&&!installed.includes(apiChoice.id)&&!localBase(baseDraft))}>
+          <button type="submit" className="pill primary" disabled={savingKey||keyRequired}>
             {savingKey?t.saving:<><Check/>{t.save}</>}
           </button>
         </div>

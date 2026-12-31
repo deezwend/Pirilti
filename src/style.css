@@ -229,6 +229,7 @@ article pre,article code{direction:ltr;unicode-bidi:isolate}
 .key-field{flex:1 1 100%;width:100%;margin-top:2px}
 .key-field input{height:36px;font-size:13px}
 .key-hint{margin:-2px 4px 8px;font-size:12px;line-height:1.5;color:var(--dim);font-weight:520}
+.key-hint.warn{color:#e89650}
 .key-actions{display:flex;align-items:center;gap:8px;margin:6px 4px 4px}
 .pill.primary{background:var(--fg);color:var(--flip);border-color:transparent}
 .pill.primary:not(:disabled):hover{background:var(--fg);color:var(--flip);opacity:.9}

@@ -362,6 +362,7 @@ fn main() {
             providers::models,
             providers::default_model,
             providers::api::api_catalog,
+            providers::api::api_base,
             providers::api::api_set_key,
             providers::api::api_remove_key,
             providers::quota::usage,

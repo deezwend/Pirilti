@@ -30,4 +30,8 @@ version='3'
 [dependencies.reqwest]
 version='0.12'
 default-features=false
-features= ['blocking','json','native-tls']
+features= ['json','native-tls']
+
+[dependencies.tokio]
+version='1'
+features= ['rt','time','net','macros']

@@ -192,5 +192,6 @@
   "apiKeyError": "API anahtarı reddedildi. Anahtarı kontrol edip tekrar dene.",
   "apiKeyMissing": "Bu sağlayıcı için bir API anahtarı gir.",
   "noVision": "Seçilen model görsel kabul etmiyor.",
-  "apiBase": "Geçerli bir https adresi gir (http yalnızca localhost için kullanılabilir)."
+  "apiBase": "Geçerli bir https adresi gir (http yalnızca localhost için kullanılabilir).",
+  "apiBaseChanged": "Temel adres değişti. Eski anahtar yeni adrese gönderilmez; kaydetmek için API anahtarını yeniden gir."
 }

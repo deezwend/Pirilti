@@ -4,7 +4,6 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     env, fs,
-    io::{BufRead, BufReader},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -191,24 +190,31 @@ fn trim(root: &Value) -> Vec<CatalogProvider> {
 }
 
 fn fetch_catalog() -> Result<Vec<CatalogProvider>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(40))
-        .user_agent(concat!("pirilti/", env!("CARGO_PKG_VERSION")))
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
         .build()
         .map_err(|_| "@error".to_string())?;
-    let response = client
-        .get(CATALOG_URL)
-        .send()
-        .map_err(|_| "@error".to_string())?;
-    if !response.status().is_success() {
-        return Err("@error".into());
-    }
-    let root: Value = response.json().map_err(|_| "@error".to_string())?;
-    let providers = trim(&root);
-    if providers.is_empty() {
-        return Err("@error".into());
-    }
-    Ok(providers)
+    runtime.block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(40))
+            .user_agent(concat!("pirilti/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|_| "@error".to_string())?;
+        let response = client
+            .get(CATALOG_URL)
+            .send()
+            .await
+            .map_err(|_| "@error".to_string())?;
+        if !response.status().is_success() {
+            return Err("@error".into());
+        }
+        let root: Value = response.json().await.map_err(|_| "@error".to_string())?;
+        let providers = trim(&root);
+        if providers.is_empty() {
+            return Err("@error".into());
+        }
+        Ok(providers)
+    })
 }
 
 /// Returns the trimmed models.dev catalog, refreshing it at most once a day.
@@ -370,39 +376,60 @@ pub async fn api_catalog(refresh: bool) -> Vec<CatalogInfo> {
     .unwrap_or_default()
 }
 
+fn store_key(provider: &str, key: &str, base: &str) -> Result<(), String> {
+    if !valid_provider(provider) {
+        return Err("@error".into());
+    }
+    let key = key.trim().to_owned();
+    if key.len() > 500 || key.chars().any(char::is_control) {
+        return Err("@error".into());
+    }
+    let base = base.trim().trim_end_matches('/').to_owned();
+    if !valid_base(&base) {
+        return Err("@apiBase".into());
+    }
+    let list = catalog(false);
+    if !list.iter().any(|p| p.id == provider) {
+        return Err("@error".into());
+    }
+    let mut config = read_config();
+    let existing = config.providers.get(provider).map(|c| c.base.clone());
+    if key.is_empty() {
+        match &existing {
+            // Changing the endpoint requires entering the key again, so a stored
+            // key is never silently reused for a different server.
+            Some(stored) if *stored != base => return Err("@apiKeyMissing".into()),
+            Some(_) => {}
+            None if !is_local(&base) => return Err("@apiKeyMissing".into()),
+            None => {}
+        }
+    }
+    if !key.is_empty() {
+        key_write(provider, &key)?;
+    }
+    // Pin the confirmed endpoint so a later catalog change never redirects the key.
+    config
+        .providers
+        .insert(provider.to_owned(), ProviderConfig { base });
+    write_config(&config)
+}
+
 #[tauri::command]
 pub async fn api_set_key(provider: String, key: String, base: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if !valid_provider(&provider) {
-            return Err("@error".into());
-        }
-        let key = key.trim().to_owned();
-        if key.len() > 500 || key.chars().any(char::is_control) {
-            return Err("@error".into());
-        }
-        let base = base.trim().trim_end_matches('/').to_owned();
-        if !valid_base(&base) {
-            return Err("@apiBase".into());
-        }
-        let list = catalog(false);
-        if !list.iter().any(|p| p.id == provider) {
-            return Err("@error".into());
-        }
-        let mut config = read_config();
-        let already = config.providers.contains_key(&provider);
-        if key.is_empty() && !already && !is_local(&base) {
-            return Err("@apiKeyMissing".into());
-        }
-        if !key.is_empty() {
-            key_write(&provider, &key)?;
-        }
-        // Pin the confirmed endpoint so a later catalog change never redirects the key.
-        config.providers.insert(provider, ProviderConfig { base });
-        write_config(&config)?;
-        Ok(())
-    })
-    .await
-    .map_err(|_| "@error".to_string())?
+    tauri::async_runtime::spawn_blocking(move || store_key(&provider, &key, &base))
+        .await
+        .map_err(|_| "@error".to_string())?
+}
+
+#[tauri::command]
+pub fn api_base(provider: String) -> Option<String> {
+    if !valid_provider(&provider) {
+        return None;
+    }
+    read_config()
+        .providers
+        .get(&provider)
+        .map(|c| c.base.clone())
 }
 
 #[tauri::command]
@@ -610,110 +637,181 @@ pub(super) fn ask(
         plain.to_string()
     };
     let url = format!("{base}/chat/completions");
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|_| "@error".to_string())?;
     let (tx, rx) = mpsc::channel::<Result<String, String>>();
     let cancel = flag.clone();
     thread::spawn(move || {
-        let send = |body: &str| {
-            let mut request = client
-                .post(&url)
-                .header("Content-Type", "application/json")
-                .body(body.to_owned());
-            if !key.is_empty() {
-                request = request.bearer_auth(&key);
-            }
-            request.send()
-        };
-        if cancel.load(Ordering::Acquire) {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            let _ = tx.send(Err("@error".into()));
             return;
-        }
-        let mut response = match send(&body_with) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
-                return;
-            }
         };
-        // Some compatible servers reject reasoning_effort; retry once without it.
-        if matches!(response.status().as_u16(), 400 | 422) && body_with != body_plain {
+        runtime.block_on(async move {
+            async fn cancelled(flag: &AtomicBool) {
+                loop {
+                    if flag.load(Ordering::Acquire) {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+            async fn post(
+                client: &reqwest::Client,
+                url: &str,
+                key: &str,
+                body: String,
+            ) -> Result<reqwest::Response, String> {
+                let mut request = client
+                    .post(url)
+                    .header("Content-Type", "application/json")
+                    .body(body);
+                if !key.is_empty() {
+                    request = request.bearer_auth(key);
+                }
+                request
+                    .send()
+                    .await
+                    .map_err(|e| format!("@error {}", short(&e.to_string())))
+            }
             if cancel.load(Ordering::Acquire) {
                 return;
             }
-            response = match send(&body_plain) {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
-                    return;
-                }
+            let Ok(client) = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(15))
+                .build()
+            else {
+                let _ = tx.send(Err("@error".into()));
+                return;
             };
-        }
-        if cancel.load(Ordering::Acquire) {
-            return;
-        }
-        let status = response.status();
-        if !status.is_success() {
-            let text = response.text().unwrap_or_default();
-            let _ = tx.send(Err(api_error(status.as_u16(), &text)));
-            return;
-        }
-        let json_response = response
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.contains("application/json"));
-        if json_response {
-            let text = response.text().unwrap_or_default();
-            match serde_json::from_str::<Value>(&text).ok().and_then(|v| completion_text(&v)) {
-                Some(answer) if !answer.is_empty() => {
-                    let _ = tx.send(Ok(answer));
-                }
-                _ => {
-                    let _ = tx.send(Err(api_error(200, &text)));
-                }
-            }
-            return;
-        }
-        let mut finished = false;
-        let mut lines = BufReader::new(response).lines();
-        loop {
-            let line = match lines.next() {
-                Some(Ok(line)) => line,
-                Some(Err(e)) => {
-                    if !cancel.load(Ordering::Acquire) {
-                        let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
+            let mut response = tokio::select! {
+                _ = cancelled(&cancel) => return,
+                result = post(&client, &url, &key, body_with.clone()) => match result {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
                     }
-                    return;
                 }
-                None => break,
             };
-            match sse_event(&line) {
-                Sse::Done => {
-                    finished = true;
-                    break;
-                }
-                Sse::Data { delta, finish } => {
-                    if let Some(delta) = delta {
-                        if tx.send(Ok(delta)).is_err() {
+            // Some compatible servers reject reasoning_effort; retry once without it.
+            if matches!(response.status().as_u16(), 400 | 422) && body_with != body_plain {
+                response = tokio::select! {
+                    _ = cancelled(&cancel) => return,
+                    result = post(&client, &url, &key, body_plain.clone()) => match result {
+                        Ok(r) => r,
+                        Err(e) => {
+                            let _ = tx.send(Err(e));
                             return;
                         }
                     }
-                    if finish {
-                        finished = true;
+                };
+            }
+            let status = response.status();
+            if !status.is_success() {
+                let text = tokio::select! {
+                    _ = cancelled(&cancel) => return,
+                    text = response.text() => text.unwrap_or_default(),
+                };
+                let _ = tx.send(Err(api_error(status.as_u16(), &text)));
+                return;
+            }
+            let json_response = response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.contains("application/json"));
+            if json_response {
+                let text = tokio::select! {
+                    _ = cancelled(&cancel) => return,
+                    text = response.text() => text.unwrap_or_default(),
+                };
+                match serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|v| completion_text(&v))
+                {
+                    Some(answer) if !answer.is_empty() => {
+                        let _ = tx.send(Ok(answer));
+                    }
+                    _ => {
+                        let _ = tx.send(Err(api_error(200, &text)));
                     }
                 }
-                Sse::Error(error) => {
-                    let _ = tx.send(Err(error));
-                    return;
-                }
-                Sse::Skip => {}
+                return;
             }
-        }
-        if !finished && !cancel.load(Ordering::Acquire) {
-            let _ = tx.send(Err("@error".into()));
-        }
+            let mut finished = false;
+            let mut buffer: Vec<u8> = Vec::new();
+            loop {
+                let chunk = tokio::select! {
+                    _ = cancelled(&cancel) => return,
+                    chunk = response.chunk() => chunk,
+                };
+                match chunk {
+                    Ok(Some(bytes)) => {
+                        buffer.extend_from_slice(&bytes);
+                        while let Some(index) = buffer.iter().position(|&b| b == b'\n') {
+                            let line: Vec<u8> = buffer.drain(..=index).collect();
+                            let line = String::from_utf8_lossy(&line);
+                            match sse_event(&line) {
+                                Sse::Done => {
+                                    finished = true;
+                                    break;
+                                }
+                                Sse::Data { delta, finish } => {
+                                    if let Some(delta) = delta {
+                                        if tx.send(Ok(delta)).is_err() {
+                                            return;
+                                        }
+                                    }
+                                    if finish {
+                                        finished = true;
+                                    }
+                                }
+                                Sse::Error(error) => {
+                                    let _ = tx.send(Err(error));
+                                    return;
+                                }
+                                Sse::Skip => {}
+                            }
+                        }
+                        if finished {
+                            break;
+                        }
+                    }
+                    Ok(None) => {
+                        if !buffer.is_empty() {
+                            let line = String::from_utf8_lossy(&buffer);
+                            match sse_event(&line) {
+                                Sse::Done => finished = true,
+                                Sse::Data { delta, finish } => {
+                                    if let Some(delta) = delta {
+                                        let _ = tx.send(Ok(delta));
+                                    }
+                                    if finish {
+                                        finished = true;
+                                    }
+                                }
+                                Sse::Error(error) => {
+                                    let _ = tx.send(Err(error));
+                                    return;
+                                }
+                                Sse::Skip => {}
+                            }
+                        }
+                        break;
+                    }
+                    Err(e) => {
+                        if !cancel.load(Ordering::Acquire) {
+                            let _ = tx.send(Err(format!("@error {}", short(&e.to_string()))));
+                        }
+                        return;
+                    }
+                }
+            }
+            if !finished && !cancel.load(Ordering::Acquire) {
+                let _ = tx.send(Err("@error".into()));
+            }
+        });
     });
     let now = Instant::now();
     let mut answer = String::new();
@@ -1120,6 +1218,66 @@ mod tests {
         )
         .unwrap();
         assert_eq!(answer, "Pinned");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn changing_base_requires_entering_the_key_again() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), 1234);
+        env::set_var("LOCALAPPDATA", dir.path());
+        assert!(store_key("mock", "", "http://127.0.0.1:1234/v1").is_ok());
+        assert_eq!(
+            store_key("mock", "", "http://127.0.0.1:9999/v1"),
+            Err("@apiKeyMissing".into())
+        );
+        assert_eq!(
+            store_key("mock", "key", "http://api.example.test/v1"),
+            Err("@apiBase".into())
+        );
+    }
+
+    #[test]
+    fn cancelling_closes_an_open_connection() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (closed_tx, closed_rx) = mpsc::channel::<bool>();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request(&mut stream);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            stream
+                .write_all(b"data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\n")
+                .unwrap();
+            stream.flush().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut buf = [0u8; 64];
+            let closed = matches!(stream.read(&mut buf), Ok(0));
+            let _ = closed_tx.send(closed);
+        });
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), port);
+        env::set_var("LOCALAPPDATA", dir.path());
+        let flag = Arc::new(AtomicBool::new(false));
+        let trigger = flag.clone();
+        let output = Channel::new(move |_| {
+            trigger.store(true, Ordering::Release);
+            Ok(())
+        });
+        let result = ask(mock_request("mock-model", None, vec![]), flag, output);
+        assert!(result.is_err());
+        assert!(
+            closed_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "an in-flight connection must close after cancel"
+        );
         server.join().unwrap();
     }
 

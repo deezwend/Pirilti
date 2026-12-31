@@ -149,5 +149,6 @@
   "apiKeyError": "Klucz API odrzucony. Sprawdź klucz i spróbuj ponownie.",
   "apiKeyMissing": "Wprowadź klucz API dla tego dostawcy.",
   "noVision": "Wybrany model nie obsługuje obrazów.",
-  "apiBase": "Wprowadź prawidłowy bazowy URL https (http jest dozwolony tylko dla localhost)."
+  "apiBase": "Wprowadź prawidłowy bazowy URL https (http jest dozwolony tylko dla localhost).",
+  "apiBaseChanged": "Bazowy URL uległ zmianie. Stary klucz nie zostanie wysłany na nowy adres; wprowadź ponownie klucz API, aby zapisać."
 }

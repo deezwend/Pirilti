@@ -149,5 +149,6 @@
   "apiKeyError": "API 키가 거부되었습니다. 키를 확인하고 다시 시도하세요.",
   "apiKeyMissing": "이 공급자의 API 키를 입력하세요.",
   "noVision": "선택한 모델은 이미지를 지원하지 않습니다.",
-  "apiBase": "유효한 https 기본 URL을 입력하세요(http는 localhost에서만 허용)."
+  "apiBase": "유효한 https 기본 URL을 입력하세요(http는 localhost에서만 허용).",
+  "apiBaseChanged": "기본 URL이 변경되었습니다. 이전 키는 새 주소로 전송되지 않습니다. 저장하려면 API 키를 다시 입력하세요."
 }

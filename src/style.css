@@ -216,7 +216,8 @@ article pre,article code{direction:ltr;unicode-bidi:isolate}
 .language-grid button svg:last-child{margin-inline-start:auto}
 @media(max-width:420px){.language-grid{grid-template-columns:1fr}}
 
-.card:not(.light) .provider-icon[data-provider="openai"],.card:not(.light) .provider-icon[data-provider="xai"],.card:not(.light) .provider-icon[data-provider="groq"]{filter:invert(1)}
+.card:not(.light) .provider-icon[data-provider="openai"],.card:not(.light) .provider-icon[data-provider="xai"],.card:not(.light) .provider-icon[data-provider="groq"],.card:not(.light) .provider-icon[data-provider="grok"],.card:not(.light) .provider-icon[data-provider="yi"],.card:not(.light) .provider-icon[data-provider="nousresearch"],.card:not(.light) .provider-icon[data-provider="ibm"],.card:not(.light) .provider-icon[data-provider="ai21"],.card:not(.light) .provider-icon[data-provider="reka"],.card:not(.light) .provider-icon[data-provider="longcat"],.card:not(.light) .provider-icon[data-provider="xiaomimimo"]{filter:invert(1)}
+.picker-menu .list .provider-icon{width:16px;height:16px}
 .fallback-icon{color:var(--dim)}
 .provider-label{overflow:hidden;text-overflow:ellipsis}
 .api-group{border-top:1px solid var(--line);margin-top:5px;padding-top:4px}

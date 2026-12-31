@@ -708,7 +708,8 @@ function App({system}:{system:Lang}){
           <SymbolIcon id={p}/>{providerName(p)}
         </button>)}
       </div>
-      <button className="provider-tab add-tab" data-tip={t.addProvider} aria-label={t.addProvider}
+      <button className="provider-tab add-tab" disabled={!!attachment} aria-label={t.addProvider}
+        data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.addProvider}
         onClick={()=>{setCatalogQuery('');setApiChoice(null);setPanel('catalog')}}><Plus/></button>
       </div>
       <div className="search"><Search/><input autoFocus value={query} placeholder={t.search} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&search){if(shown.length)chooseModel(shown[0]);else choose(query.trim())}}}/></div>

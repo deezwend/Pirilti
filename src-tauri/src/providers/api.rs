@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -280,10 +280,28 @@ fn read_config() -> ApiConfig {
         .unwrap_or_default()
 }
 
-fn write_config(config: &ApiConfig) -> Result<(), String> {
+/// Writes the config next to the real file so the rename is the commit point.
+fn write_config_temp(config: &ApiConfig) -> Result<PathBuf, String> {
     fs::create_dir_all(data_dir()).map_err(|_| "@error".to_string())?;
     let bytes = serde_json::to_vec(config).map_err(|_| "@error".to_string())?;
-    fs::write(data_dir().join("api.json"), bytes).map_err(|_| "@error".to_string())
+    let temp = data_dir().join("api.json.tmp");
+    fs::write(&temp, bytes).map_err(|_| "@error".to_string())?;
+    Ok(temp)
+}
+
+fn commit_config(temp: &Path) -> Result<(), String> {
+    fs::rename(temp, data_dir().join("api.json")).map_err(|_| "@error".to_string())
+}
+
+fn restore_key(provider: &str, previous: Option<&str>) {
+    match previous {
+        Some(key) => {
+            let _ = key_write(provider, key);
+        }
+        None => {
+            let _ = key_delete(provider);
+        }
+    }
 }
 
 /// Provider ids the user has configured.
@@ -404,14 +422,25 @@ fn store_key(provider: &str, key: &str, base: &str) -> Result<(), String> {
             None => {}
         }
     }
-    if !key.is_empty() {
-        key_write(provider, &key)?;
-    }
     // Pin the confirmed endpoint so a later catalog change never redirects the key.
     config
         .providers
         .insert(provider.to_owned(), ProviderConfig { base });
-    write_config(&config)
+    let previous = key_read(provider);
+    let temp = write_config_temp(&config)?;
+    if !key.is_empty() {
+        if key_write(provider, &key).is_err() {
+            let _ = fs::remove_file(&temp);
+            return Err("@error".into());
+        }
+    }
+    if commit_config(&temp).is_err() {
+        let _ = fs::remove_file(&temp);
+        // Never leave a new key paired with the previous endpoint.
+        restore_key(provider, previous.as_deref());
+        return Err("@error".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -432,19 +461,31 @@ pub fn api_base(provider: String) -> Option<String> {
         .map(|c| c.base.clone())
 }
 
+fn remove_key(provider: &str) -> Result<(), String> {
+    if !valid_provider(provider) {
+        return Err("@error".into());
+    }
+    let previous = key_read(provider);
+    let mut config = read_config();
+    config.providers.remove(provider);
+    let temp = write_config_temp(&config)?;
+    if let Err(error) = key_delete(provider) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    if commit_config(&temp).is_err() {
+        let _ = fs::remove_file(&temp);
+        restore_key(provider, previous.as_deref());
+        return Err("@error".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn api_remove_key(provider: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        if !valid_provider(&provider) {
-            return Err("@error".into());
-        }
-        key_delete(&provider)?;
-        let mut config = read_config();
-        config.providers.remove(&provider);
-        write_config(&config)
-    })
-    .await
-    .map_err(|_| "@error".to_string())?
+    tauri::async_runtime::spawn_blocking(move || remove_key(&provider))
+        .await
+        .map_err(|_| "@error".to_string())?
 }
 
 pub(super) fn models(provider: &str) -> Vec<Model> {
@@ -558,6 +599,15 @@ pub(super) fn ask(
     req: Request,
     flag: Arc<AtomicBool>,
     output: Channel<Update>,
+) -> Result<String, String> {
+    ask_with_timeout(req, flag, output, Duration::from_secs(TIMEOUT))
+}
+
+fn ask_with_timeout(
+    req: Request,
+    flag: Arc<AtomicBool>,
+    output: Channel<Update>,
+    timeout: Duration,
 ) -> Result<String, String> {
     let provider = req.provider.as_str();
     let list = catalog(false);
@@ -821,7 +871,9 @@ pub(super) fn ask(
         if flag.load(Ordering::Acquire) {
             return Err("@error".into());
         }
-        if now.elapsed().as_secs() >= TIMEOUT {
+        if now.elapsed() >= timeout {
+            // Signal the worker so it drops the response and closes the socket.
+            flag.store(true, Ordering::Release);
             return Err("@timeout".into());
         }
         match rx.recv_timeout(Duration::from_millis(60)) {
@@ -1279,6 +1331,66 @@ mod tests {
             "an in-flight connection must close after cancel"
         );
         server.join().unwrap();
+    }
+
+    #[test]
+    fn timeout_closes_an_open_connection() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (closed_tx, closed_rx) = mpsc::channel::<bool>();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request(&mut stream);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            stream
+                .write_all(b"data: {\"choices\":[{\"delta\":{\"content\":\"Mer\"}}]}\n\n")
+                .unwrap();
+            stream.flush().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut buf = [0u8; 64];
+            let closed = matches!(stream.read(&mut buf), Ok(0));
+            let _ = closed_tx.send(closed);
+        });
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), port);
+        env::set_var("LOCALAPPDATA", dir.path());
+        let result = ask_with_timeout(
+            mock_request("mock-model", None, vec![]),
+            Arc::default(),
+            Channel::new(|_| Ok(())),
+            Duration::from_millis(400),
+        );
+        assert_eq!(result, Err("@timeout".into()));
+        assert!(
+            closed_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            "an open connection must close after the timeout"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn config_commit_failure_cleans_up() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        mock_catalog(dir.path(), 1234);
+        env::set_var("LOCALAPPDATA", dir.path());
+        let folder = dir.path().join("Pirilti");
+        let config = folder.join("api.json");
+        fs::remove_file(&config).unwrap();
+        fs::create_dir(&config).unwrap();
+        assert_eq!(
+            store_key("mock", "", "http://127.0.0.1:1234/v1"),
+            Err("@error".into())
+        );
+        assert!(config.is_dir(), "the previous config entry must stay untouched");
+        assert!(!folder.join("api.json.tmp").exists());
     }
 
     #[test]

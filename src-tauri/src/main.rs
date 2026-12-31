@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod providers;
 mod sources;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -159,6 +160,14 @@ fn shortcuts() {
     }
 }
 
+#[test]
+fn outside_clicks() {
+    assert!(blur_dismisses(true, false));
+    assert!(!blur_dismisses(true, true));
+    assert!(!blur_dismisses(false, false));
+    assert!(!blur_dismisses(false, true));
+}
+
 #[tauri::command]
 fn startup(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
     let auto = app.autolaunch();
@@ -215,6 +224,20 @@ fn layout(w: &WebviewWindow, height: f64, reset: bool) {
 #[tauri::command]
 async fn fit(window: WebviewWindow, height: f64) {
     layout(&window, height, false)
+}
+
+// The native file picker takes focus from the window too, so it must not be
+// mistaken for a click outside the app.
+#[derive(Default)]
+struct FileDialog(AtomicBool);
+
+#[tauri::command]
+fn file_dialog(state: tauri::State<FileDialog>, open: bool) {
+    state.0.store(open, Ordering::Relaxed);
+}
+
+fn blur_dismisses(visible: bool, dialog_open: bool) -> bool {
+    visible && !dialog_open
 }
 fn open(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -296,6 +319,7 @@ fn main() {
                 .build(),
         )
         .manage(Binding::default())
+        .manage(FileDialog::default())
         .manage(providers::Active::default())
         .manage(providers::quick::Warm::default())
         .setup(|app| {
@@ -342,6 +366,14 @@ fn main() {
                     );
                 }
             }
+            if let tauri::WindowEvent::Focused(false) = event {
+                if let Some(window) = w.get_webview_window("main") {
+                    let dialog_open = w.app_handle().state::<FileDialog>().0.load(Ordering::Relaxed);
+                    if blur_dismisses(w.is_visible().unwrap_or(false), dialog_open) {
+                        dismiss(&window)
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if let Some(w) = w.get_webview_window("main") {
@@ -354,6 +386,7 @@ fn main() {
             tray_labels,
             ready,
             fit,
+            file_dialog,
             hide,
             shortcut,
             startup,

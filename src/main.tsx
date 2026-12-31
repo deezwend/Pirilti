@@ -4,19 +4,38 @@ import { createRoot } from 'react-dom/client'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle, Globe, GlobeLock, Telescope, ArrowUpRight, UserRound, MessageCircle } from 'lucide-react'
+import { Brain, ArrowUp, ArrowLeft, Check, ChevronDown, Copy, Paperclip, Keyboard, Moon, Palette, RotateCcw, Settings2, Square, Sun, X, Power, Blend, ChevronRight, Languages, Gauge, Monitor, Plus, Search, AlertCircle, Globe, GlobeLock, Telescope, ArrowUpRight, UserRound, MessageCircle, Trash2, KeyRound, Sparkles } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import '@fontsource-variable/manrope'
 import codex from '@lobehub/icons-static-svg/icons/openai.svg'
 import agy from '@lobehub/icons-static-svg/icons/gemini-color.svg'
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
+import groq from '@lobehub/icons-static-svg/icons/groq.svg'
+import deepseek from '@lobehub/icons-static-svg/icons/deepseek-color.svg'
+import mistral from '@lobehub/icons-static-svg/icons/mistral-color.svg'
+import xai from '@lobehub/icons-static-svg/icons/xai.svg'
+import cerebras from '@lobehub/icons-static-svg/icons/cerebras-color.svg'
+import together from '@lobehub/icons-static-svg/icons/together-color.svg'
+import perplexity from '@lobehub/icons-static-svg/icons/perplexity-color.svg'
+import cohere from '@lobehub/icons-static-svg/icons/cohere-color.svg'
+import openrouter from '@lobehub/icons-static-svg/icons/openrouter-color.svg'
+import lmstudio from '@lobehub/icons-static-svg/icons/lmstudio.svg'
+import ollama from '@lobehub/icons-static-svg/icons/ollama.svg'
+import huggingface from '@lobehub/icons-static-svg/icons/huggingface-color.svg'
+import nvidia from '@lobehub/icons-static-svg/icons/nvidia-color.svg'
+import moonshot from '@lobehub/icons-static-svg/icons/moonshot.svg'
+import zhipu from '@lobehub/icons-static-svg/icons/zhipu-color.svg'
+import minimax from '@lobehub/icons-static-svg/icons/minimax-color.svg'
+import alibaba from '@lobehub/icons-static-svg/icons/alibaba-color.svg'
+import fireworks from '@lobehub/icons-static-svg/icons/fireworks-color.svg'
 import './style.css'
 import {QuotaRows,useQuotas} from './quotas'
 
-import {automaticEffort,levels,useModels,type Provider,type Model} from './models'
+import {automaticEffort,cliProviders,isCli,levels,useModels,type CliProvider,type Provider,type Model} from './models'
+import {useCatalog,type CatalogProvider} from './catalog'
 import {formatDuration,MAX_IMAGE_BYTES,MAX_VIDEO_BYTES,mediaKind,readImage,readVideo,type Attachment} from './media'
-type Panel = 'language'|'settings'|'provider'|'models'|'effort'|'web'|null
+type Panel = 'language'|'settings'|'provider'|'models'|'effort'|'web'|'catalog'|'apikey'|null
 const webModes = ['off','auto','deep'] as const
 type WebMode = typeof webModes[number]
 const webIcons = {off:GlobeLock,auto:Globe,deep:Telescope}
@@ -26,9 +45,9 @@ function sourceUrl(href?:string){
  const url=new URL(href)
  if(['https:','http:'].includes(url.protocol)&&!url.username&&!url.password)return url
 }
-const names = {codex:'ChatGPT',agy:'Gemini',claude:'Claude'}
-const tools = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}
-const menuName = (id:Provider)=>names[id]+' ('+tools[id]+')'
+const names:Record<CliProvider,string> = {codex:'ChatGPT',agy:'Gemini',claude:'Claude'}
+const tools:Record<CliProvider,string> = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}
+const menuName = (id:CliProvider)=>names[id]+' ('+tools[id]+')'
 function shortModelName(label:string){
  const name=label.replace(/^(?:GPT|Gemini|Claude)[ -]+/i,'').trim()
  return name.replace(/-/g,' ').replace(/\b[a-z]/g,c=>c.toUpperCase())||label
@@ -36,6 +55,9 @@ function shortModelName(label:string){
 const fallbackKeys = ['Alt+Q','Ctrl+Space','Ctrl+Shift+Space','Alt+Space','Ctrl+Shift+Q','Alt+Z']
 const pref = (k:string, fallback='')=> localStorage.getItem(k) || fallback
 const save = (k:string,v:string)=> localStorage.setItem(k,v)
+const localBase = (value:string)=>{
+ try{const h=new URL(value).hostname;return h==='localhost'||h==='127.0.0.1'||h==='::1'||h==='[::1]'}catch{return false}
+}
 const cleanName=(value:string)=>value.replace(/[\p{Cc}\p{Bidi_Control}]/gu,'').replace(/\s+/gu,' ').trim().slice(0,32)
 const keyLabel = (k:string)=>k.split('+').map(part=>{
  const labels:Record<string,string>={Super:'Win',Space:'Space',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
@@ -85,9 +107,16 @@ function ShortcutRecorder({value,bind,t}:{t:Locale['t'],value:string,bind:(key:s
  </div>
 }
 const freshId = ()=>crypto.getRandomValues(new Uint32Array(1))[0]
-const brandIcons={codex,agy,claude}
+const brandIcons:Record<string,string>={
+ codex,agy,claude,openai:codex,groq,deepseek,mistral,xai,cerebras,togetherai:together,
+ perplexity,cohere,openrouter,lmstudio,'ollama-cloud':ollama,huggingface,nvidia,
+ moonshotai:moonshot,zai:zhipu,minimax,alibaba,google:agy,anthropic:claude,'fireworks-ai':fireworks
+}
 function SymbolIcon({id}:{id:Provider}){
- return <img className="provider-icon" data-provider={id} alt="" src={brandIcons[id]} draggable={false}/>
+ const src=brandIcons[id]
+ return src
+   ?<img className="provider-icon" data-provider={id} alt="" src={src} draggable={false}/>
+   :<Sparkles className="provider-icon fallback-icon"/>
 }
 function Tooltip(){
  const [target,setTarget]=useState<HTMLElement|null>(null)
@@ -237,6 +266,13 @@ function App({system}:{system:Lang}){
    requestAnimationFrame(()=>languageButton.current?.focus())
  }
  const [panel,setPanel]=useState<Panel>(null)
+ const {index:catalog,loading:catalogLoading,reload:reloadCatalog}=useCatalog(panel==='catalog'||panel==='apikey')
+ const [catalogQuery,setCatalogQuery]=useState('')
+ const [apiChoice,setApiChoice]=useState<CatalogProvider|null>(null)
+ const [keyDraft,setKeyDraft]=useState('')
+ const [baseDraft,setBaseDraft]=useState('')
+ const [storedBase,setStoredBase]=useState('')
+ const [savingKey,setSavingKey]=useState(false)
  const nameField=useRef<HTMLInputElement>(null)
  const [nameDraft,setNameDraft]=useState(()=>cleanName(pref('displayName')))
  const name=cleanName(nameDraft)
@@ -254,11 +290,16 @@ function App({system}:{system:Lang}){
  const WebIcon=webIcons[web]
  const [showGreetings,setShowGreetings]=useState(()=>pref('showGreetings','on')==='on')
  const [showQuotas,setShowQuotas]=useState(()=>pref('showQuotas','on')==='on')
- const quotas=useQuotas(installed,showQuotas&&panel==='provider')
+ const quotas=useQuotas(installed.filter(isCli),showQuotas&&panel==='provider')
  const {models,loading,defaults}=useModels(installed,provider,panel==='models'||panel==='provider'||panel==='effort')
+ const apiProviders=installed.filter(p=>!isCli(p))
+ const providerName=(id:Provider)=>isCli(id)?names[id]:catalog.find(p=>p.id===id)?.name||pref('apiName:'+id)||id
  const defaultName=defaults[provider]
  const defaultInfo=defaultName??(defaultName===undefined?t.loading:t.unknownModel)
  const selected=models.find(m=>m.id===model||Object.values(m.variants).includes(model))
+ const apiProvider=!isCli(provider)
+ const activeModel=selected??(model?undefined:models[0])
+ const vision=provider==='codex'||(apiProvider&&!!activeModel?.vision)
  const commonLevels=!model&&provider!=='agy'&&models.length
    ?models[0].levels.filter(k=>models.every(m=>m.levels.includes(k))):[]
  const choices=selected?.levels??commonLevels
@@ -291,7 +332,7 @@ function App({system}:{system:Lang}){
  const [preparing,setPreparing]=useState(false)
  const reading=useRef(false)
  const hint=useQuestionHint(t,web,showGreetings&&!text&&!attachment&&!preparing&&!busy&&!answer&&!panel)
- const askLabel=showGreetings?t.ask:{codex:t.askChatGPT,agy:t.askGemini,claude:t.askClaude}[provider]
+ const askLabel=showGreetings||!isCli(provider)?t.ask:{codex:t.askChatGPT,agy:t.askGemini,claude:t.askClaude}[provider]
  const placeholder=preparing?t.loading:showGreetings?addressHint(lang,name,attachment?.kind==='video'?t.videoAsk:attachment?t.imageAsk:hint.text,new Date().getHours()):askLabel
  const input=useRef<HTMLTextAreaElement>(null)
  const card=useRef<HTMLDivElement>(null)
@@ -327,6 +368,46 @@ function App({system}:{system:Lang}){
     try{await invoke('shortcut',{key});setHotkey(key);save('hotkey',key);setError('')}
     catch(e){setError(lang==='tr'?String(e):t.badShortcut);throw e}
  }
+ async function reloadInstalled(){
+    const result=await invoke<{ready:Provider[],blocked:Provider[]}>('installed')
+    setBlocked(result.blocked);setInstalled(result.ready)
+    return result
+ }
+ function errorText(e:unknown){
+    const message=String(e)
+    const code=message.split(' ',1)[0].slice(1)
+    return message.startsWith('@')&&Object.hasOwn(t,code)?t[code as keyof typeof t]+message.slice(code.length+1):message
+ }
+ async function chooseApi(p:CatalogProvider){
+    const pinned=await invoke<string|null>('api_base',{provider:p.id}).catch(()=>null)
+    setApiChoice(p);setKeyDraft('');setStoredBase(pinned||'')
+    setBaseDraft(pinned||pref('apiBase:'+p.id)||p.api);setPanel('apikey')
+ }
+ async function saveKey(){
+    if(!apiChoice||savingKey)return
+    setSavingKey(true)
+    try{
+      const trimmed=baseDraft.trim().replace(/\/+$/,'')
+      await invoke('api_set_key',{provider:apiChoice.id,key:keyDraft,base:trimmed})
+      save('apiName:'+apiChoice.id,apiChoice.name)
+      save('apiBase:'+apiChoice.id,trimmed)
+      await reloadInstalled()
+      const id=apiChoice.id
+      setApiChoice(null);setKeyDraft('');setError('')
+      changeProvider(id)
+    }catch(e){setError(errorText(e))}
+    finally{setSavingKey(false)}
+ }
+ async function removeProvider(id:Provider){
+    try{
+      await invoke('api_remove_key',{provider:id})
+      localStorage.removeItem('apiName:'+id)
+      localStorage.removeItem('apiBase:'+id)
+      const {ready}=await reloadInstalled()
+      setApiChoice(null);setPanel(null);setError('')
+      if(provider===id)changeProvider(ready[0]??'codex')
+    }catch(e){setError(errorText(e))}
+ }
  useEffect(()=>{
     const handlers=[
         listen('clear',()=>{hint.onHide();clearQuestion()}),
@@ -344,10 +425,8 @@ function App({system}:{system:Lang}){
     observer.observe(card.current!)
     void (async()=>{
        await Promise.all(handlers)
-       const {ready:found,blocked}=await invoke<{ready:Provider[],blocked:Provider[]}>('installed')
-       setBlocked(blocked)
-       setInstalled(found)
-       if(blocked.includes(provider))setError(names[provider]+' · '+t.unverified+'. '+t.install)
+       const {ready:found,blocked}=await reloadInstalled()
+       if(blocked.includes(provider))setError(providerName(provider)+' · '+t.unverified+'. '+t.install)
        else if(found.length && !found.includes(provider))changeProvider(found[0])
        else if(!found.length)setError(t.install)
        try{await invoke('shortcut',{key:hotkey})}
@@ -371,6 +450,8 @@ function App({system}:{system:Lang}){
       if(e.key==='Escape'){
         e.preventDefault()
         if(panel==='language'){backToSettings();return}
+        if(panel==='apikey'){setApiChoice(null);setPanel('catalog');return}
+        if(panel==='catalog'){setPanel('provider');return}
         if(panel){setPanel(null);requestAnimationFrame(focus)}
         else {stop();void invoke('hide')}
       }
@@ -383,7 +464,7 @@ function App({system}:{system:Lang}){
    if(!file||busy||reading.current)return
    const kind=mediaKind(file)
    if(!kind){setError(t.imageSize);return}
-   if(provider!=='codex'){setError(t.onlyCodex);return}
+   if(!vision){setError(apiProvider?t.noVision:t.onlyCodex);return}
    if(kind==='image'&&file.size>MAX_IMAGE_BYTES){setError(t.imageSize);return}
    if(kind==='video'&&file.size>MAX_VIDEO_BYTES){setError(t.videoSize);return}
    const id=++generation.current
@@ -414,7 +495,7 @@ function App({system}:{system:Lang}){
       else {setAnswer('');setStatus(update.kind)}
     }
     try{
-      const result=await invoke<string>('ask',{req:{id,provider,search:web,name:name||null,model,effort:provider==='agy'?'':effort,prompt:text.trim()||(attachment?.kind==='video'?t.describeVideo:t.describe),images:attachment?attachment.frames.map(f=>f.split(',')[1]):[]},output})
+      const result=await invoke<string>('ask',{req:{id,provider,search:isCli(provider)?web:'off',name:name||null,model,effort:provider==='agy'?'':effort,prompt:text.trim()||(attachment?.kind==='video'?t.describeVideo:t.describe),images:attachment?attachment.frames.map(f=>f.split(',')[1]):[]},output})
       if(current.current===id)setAnswer(result)
     }catch(e){if(current.current===id){
         if(provider==='codex')setAnswer('')
@@ -433,6 +514,11 @@ function App({system}:{system:Lang}){
  }
  const search=query.trim().toLowerCase()
  const shown=models.filter(m=>[m.label,m.id,...Object.values(m.variants)].some(s=>s.toLowerCase().includes(search)))
+ const catalogSearch=catalogQuery.trim().toLowerCase()
+ const shownProviders=catalog.filter(p=>[p.name,p.id].some(s=>s.toLowerCase().includes(catalogSearch)))
+ const baseNow=baseDraft.trim().replace(/\/+$/,'')
+ const baseChanged=!!apiChoice&&installed.includes(apiChoice.id)&&!!storedBase&&baseNow!==storedBase.replace(/\/+$/,'')
+ const keyRequired=!keyDraft.trim()&&!localBase(baseDraft)&&(!apiChoice||!installed.includes(apiChoice.id)||baseChanged)
  const defaultLabel=models.find(m=>m.id===defaultName||Object.values(m.variants).includes(defaultName||''))?.label||defaultName
  const modelName=model?shortModelName(selected?.label||model):defaultLabel?shortModelName(defaultLabel.replace(/\s*\((?:low|medium|high|xhigh|max|ultra|minimal|none|persistent)\)$/i,'')):t.default
  const result=!!answer||busy
@@ -533,17 +619,17 @@ function App({system}:{system:Lang}){
       }}>{answer}</Markdown></article>:<div className="waiting" role="status">{t[status]}</div>}
     </section>}
     <footer>
-     {!result&&provider==='codex'&&<>
+     {!result&&vision&&<>
        <input ref={picker} type="file" hidden accept="image/png,image/jpeg,video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.m4v,.webm,.mov,.ogv,.ogg" onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
        <button className="icon add" data-tip={t.attach+' · Ctrl + V'} aria-label={t.attach} disabled={preparing} onClick={()=>picker.current?.click()}><Paperclip/></button><div className="divider"/>
      </>}
-     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||preparing||!!attachment} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{names[provider]}{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
+     <button data-tip={attachment?(attachment.kind==='video'?t.removeVideo:t.remove):t.provider} className={'provider '+(panel==='provider'?'selected':'')} disabled={result||preparing||!!attachment} onClick={()=>toggle('provider')}><SymbolIcon id={provider}/>{providerName(provider)}{!result&&!attachment&&<ChevronDown className="caret"/>}</button>
      {!result&&<button className={'model '+(panel==='models'?'selected':'')} onClick={()=>toggle('models')} data-tip={!model&&defaultName?t.default+' · '+defaultName:t.model}><span>{modelName}</span><ChevronDown className="caret"/></button>}
      {!result&&<button className={'effort '+(panel==='effort'?'selected':'')} aria-label={t.effort}
        disabled={!choices.length} data-tip={choices.length?t.effort:autoLabel?t.default+' · '+autoLabel:!model?t.model:t.unknownLevel}
        onClick={()=>toggle('effort')}><Brain/>{levelName(effort)||automaticText}<ChevronDown className="caret"/></button>}
      <div className="space"/>
-     {!result&&<button className={'icon web '+web+(panel==='web'?' selected':'')} aria-label={webTitle}
+     {!result&&isCli(provider)&&<button className={'icon web '+web+(panel==='web'?' selected':'')} aria-label={webTitle}
        data-tip={webTitle} aria-expanded={panel==='web'} onClick={()=>toggle('web')}>
        <WebIcon/>
      </button>}
@@ -575,9 +661,55 @@ function App({system}:{system:Lang}){
       })}
     </section>}
     {panel==='provider'&&<section className="menu">
-      {(Object.keys(names) as Provider[]).map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)||preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
+      {cliProviders.map(p=><div className="service" key={p}><button data-tip={menuName(p)+' · '+(installed.includes(p)?t.use:blocked.includes(p)?t.unverified:t.missing)} disabled={!installed.includes(p)||preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{menuName(p)}<div className="space"/>{installed.includes(p)&&defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{!installed.includes(p)?<small>{blocked.includes(p)?t.unverified:t.missing}</small>:p===provider&&<Check/>}</button>
         {showQuotas&&installed.includes(p)&&<QuotaRows locale={locale} entry={quotas[p]}/>}</div>)}
+      {apiProviders.length>0&&<div className="api-group">
+        <p className="group-title">{t.apiProviders}</p>
+        {apiProviders.map(p=><div className="service" key={p}><button data-tip={providerName(p)+' · '+t.use} disabled={preparing} onClick={()=>changeProvider(p)}><SymbolIcon id={p}/>{providerName(p)}<div className="space"/>{defaults[p]&&<small className="default-info">{t.default} · {defaults[p]}</small>}{p===provider&&<Check/>}</button></div>)}
+      </div>}
+      <button className="add-provider" onClick={()=>{setCatalogQuery('');setApiChoice(null);setPanel('catalog')}}><Plus/>{t.addProvider}</button>
       <p className="usage">{t.cost}</p>
+    </section>}
+    {panel==='catalog'&&<section className="menu">
+      <button className="back" data-tip={t.back+' · Esc'} onClick={()=>setPanel('provider')}><ArrowLeft/>{t.addProvider}</button>
+      <div className="search"><Search/><input autoFocus value={catalogQuery} placeholder={t.searchProviders} onChange={e=>setCatalogQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&shownProviders.length)chooseApi(shownProviders[0])}}/></div>
+      <div className="list">
+        {shownProviders.map(p=><button key={p.id} data-tip={p.name+' · '+(installed.includes(p.id)?t.configured:t.use)} onClick={()=>chooseApi(p)}>
+          <SymbolIcon id={p.id}/><span className="provider-label">{p.name}</span><div className="space"/>{installed.includes(p.id)&&<small>{t.configured}</small>}<ChevronRight className="caret"/>
+        </button>)}
+        {!shownProviders.length&&<p>{catalogLoading?t.loading:t.catalogError}</p>}
+      </div>
+      {shownProviders.length>0&&<button className="catalog-refresh" data-tip={t.refresh} onClick={reloadCatalog}><RotateCcw/><small>{catalogLoading?t.loading:t.refresh}</small></button>}
+    </section>}
+    {panel==='apikey'&&apiChoice&&<section className="settings api-key-panel">
+      <button className="back" data-tip={t.back+' · Esc'} onClick={()=>{setApiChoice(null);setPanel('catalog')}}><ArrowLeft/>{apiChoice.name}</button>
+      <form className="key-form" onSubmit={e=>{e.preventDefault();void saveKey()}}>
+        <div className="setting">
+          <KeyRound/>{t.apiKey}
+          <div className="name-field key-field">
+            <input type="password" autoFocus autoComplete="off" spellCheck={false} value={keyDraft} aria-label={t.apiKey}
+              placeholder={installed.includes(apiChoice.id)?'••••••••':apiChoice.env||t.apiKeyPlaceholder}
+              onChange={e=>setKeyDraft(e.target.value)}/>
+          </div>
+        </div>
+        <p className="key-hint">{t.apiKeyHint}</p>
+        <div className="setting">
+          <GlobeLock/>{t.baseUrl}
+          <div className="name-field key-field">
+            <input dir="ltr" autoComplete="off" spellCheck={false} value={baseDraft} aria-label={t.baseUrl}
+              onChange={e=>setBaseDraft(e.target.value)}/>
+          </div>
+        </div>
+        {baseChanged&&<p className="key-hint warn">{t.apiBaseChanged}</p>}
+        <p className="key-hint">{t.apiNote}</p>
+        <div className="key-actions">
+          {installed.includes(apiChoice.id)&&<button type="button" className="pill danger" onClick={()=>void removeProvider(apiChoice.id)}><Trash2/>{t.removeProvider}</button>}
+          <div className="space"/>
+          <button type="submit" className="pill primary" disabled={savingKey||keyRequired}>
+            {savingKey?t.saving:<><Check/>{t.save}</>}
+          </button>
+        </div>
+      </form>
     </section>}
     {panel==='effort'&&<section className="menu reasoning">
       <div className="list">

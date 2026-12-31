@@ -41,17 +41,17 @@ Sağ üstteki ayarlar düğmesinden Koyu, Açık veya Sistem seçeneğini seçeb
 
 Saydamlık kapalıyken pencere tamamen opaktır. Açtığında çubukla %10–75 arasında bir değer seçebilirsin. İlk değer %42’dir. Saydamlığı kapatıp açtığında son seçtiğin değer geri gelir.
 
-ChatGPT (Codex), Gemini (Antigravity) ve Claude (Claude Code) simgeleri yerel olarak paketlenen [Lobe Icons](https://github.com/lobehub/lobe-icons) koleksiyonundan gelir. Marka hakları ilgili sahiplerine aittir.
+ChatGPT (Codex), Gemini (Antigravity), Claude (Claude Code) ve popüler API sağlayıcılarının simgeleri yerel olarak paketlenen [Lobe Icons](https://github.com/lobehub/lobe-icons) koleksiyonundan gelir; tanınmayan sağlayıcılarda genel bir simge kullanılır. Marka hakları ilgili sahiplerine aittir.
 
 ## Model ve düşünme düzeyi
 
 Kurulu hizmetlerin model listeleri açılışta arka planda yenilenir. Son başarılı liste cihazda saklanır. Menü tekrar açıldığında liste beş dakikadan eskiyse yenilenir.
 
-Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomatik seçeneği hizmetin kendi ayarını kullanır. Gemini’de aynı modelin farklı düzeyleri tek satırda toplanır. İlk seçimde varsa Orta kullanılır. Düzeyi değiştirdiğinde uygulama ilgili Antigravity model kimliğini seçer. Daha önce seçtiğin düzey her model için ayrı hatırlanır.
+Modelin yanındaki beyin simgesinden düşünme düzeyini seçebilirsin. Otomatik seçeneği hizmetin kendi ayarını kullanır. Gemini’de aynı modelin farklı düzeyleri tek satırda toplanır. İlk seçimde varsa Orta kullanılır. Düzeyi değiştirdiğinde uygulama ilgili Antigravity model kimliğini seçer. Daha önce seçtiğin düzey her model için ayrı hatırlanır. API sağlayıcılarında düşünme desteği olan modeller için Düşük, Orta ve Yüksek düzeyleri `reasoning_effort` alanıyla gönderilir; sunucu bu alanı reddederse istek alan olmadan bir kez yinelenir.
 
 ## Web'de arama
 
-Alt çubukta gönder düğmesinin yanındaki simgeye tıkla. İlk açılışta **Otomatik** seçilidir. Düğmede bu modda dünya, **Kapalı** modunda kilitli dünya, **Detaylı araştırma** modunda teleskop görünür. Tercihin cihazda saklanır ve üç hizmette de geçerlidir. Menüde yukarı ve aşağı oklarla gezinebilir, Enter ile seçim yapabilirsin.
+Alt çubukta gönder düğmesinin yanındaki simgeye tıkla. İlk açılışta **Otomatik** seçilidir. Düğmede bu modda dünya, **Kapalı** modunda kilitli dünya, **Detaylı araştırma** modunda teleskop görünür. Tercihin cihazda saklanır ve Codex, Antigravity ve Claude Code için geçerlidir. API sağlayıcılarında web araması kullanılmaz ve bu düğme gizlenir. Menüde yukarı ve aşağı oklarla gezinebilir, Enter ile seçim yapabilirsin.
 
 - **Kapalı** seçildiğinde modelden arama yapmadan yanıt vermesi istenir. Codex ve Claude Code'da web araçları kapatılır. Antigravity'de sıkı izinler korunur ve bir arama olayı algılanırsa istek durdurulur. Bu denetim arama sorgusunun gönderilmesini her zaman engelleyemez.
 - **Otomatik** seçildiğinde model güncel bilgi veya doğrulama gerektiren sorularda arama yapmaya karar verir.
@@ -66,15 +66,22 @@ Arama için seçtiğin hizmetin yerleşik araçları kullanılır. Arama sorgula
 - Codex için güncel Codex CLI ve kayıtlı oturum gerekir. Varsayılan modeli CLI seçer. Model listesi yerel Codex önbelleğinden okunur. Salt okunur ve geçici oturum açılır. Kabuk ve kancalar kapatılır.
 - Antigravity için agy.exe ve açık oturum gerekir. Model menüsü agy models çıktısını kullanır. Yanıt parçalar halinde gösterilir. Araç izinleri strict seçilir.
 - Claude Code için yerel claude.exe ve oturum gerekir. Tek seferlik print modu kullanılır. Arama açıkken yalnızca WebSearch ve WebFetch etkinleştirilir.
+- API sağlayıcıları için OpenAI uyumlu bir adres ve API anahtarı yeterlidir. Sağlayıcı listesi [models.dev](https://models.dev) kataloğundan alınır.
 - Model menüsüne elle geçerli bir model kimliği de yazabilirsin. Erişimin ve kullanım ücretlerin seçtiğin hizmete bağlıdır.
 
-Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. Her istek yeni bir geçici dizinde başlar. Ekler yalnızca Codex ile kabul edilir: PNG veya JPEG görseller en fazla 8 MB, videolar en fazla 100 MB olabilir. Gönderdiğin içerik ilgili sağlayıcının hizmetine gider. CLI ve hizmet kendi kayıtlarını tutabilir. İptal, sunucuya ulaşmış bir isteğin ücretini geri almaz. Araç sınırlamaları tam bir güvenlik yalıtımı sağlamaz.
+Soru, ek ve yanıt geçmişini Pırıltı kaydetmez. Tercihler cihazda kalır. Her istek yeni bir geçici dizinde başlar. Ekler Codex ve görsel destekli API modelleriyle kabul edilir: PNG veya JPEG görseller en fazla 8 MB, videolar en fazla 100 MB olabilir. Gönderdiğin içerik ilgili sağlayıcının hizmetine gider. CLI ve hizmet kendi kayıtlarını tutabilir. İptal, sunucuya ulaşmış bir isteğin ücretini geri almaz. Araç sınırlamaları tam bir güvenlik yalıtımı sağlamaz.
+
+### API sağlayıcıları
+
+Hizmet menüsündeki **Sağlayıcı ekle** satırından models.dev kataloğunu arayıp bir sağlayıcı seçebilirsin. Katalog 24 saatte bir yenilenir, indirilemezse son kaydedilen kopya kullanılır. Katalogda yalnızca OpenAI uyumlu, metin üretebilen modeller listelenir; `openai`, `groq`, `mistral`, `xai`, `cerebras`, `togetherai`, `deepinfra`, `perplexity`, `cohere`, `google` ve `anthropic` gibi adres alanı boş bırakılan sağlayıcılar için bilinen uyumluluk adresleri kullanılır. Yerel sunucularda (örn. LM Studio, `127.0.0.1`) anahtar zorunlu değildir; gerekirse temel adres elle değiştirilebilir.
+
+Uzak sağlayıcılar için yalnızca HTTPS adresleri kabul edilir; düz HTTP yalnızca `localhost` ve `127.0.0.1` gibi yerel adreslerde kullanılabilir. Sağlayıcı eklenirken onayladığın temel adres kaydedilir; katalog sonradan değişse bile anahtar bu sabitlenmiş adrese gönderilir. Kayıtlı bir sağlayıcının temel adresini değiştirmek istersen API anahtarını yeniden girmen gerekir; eski anahtar yeni adrese kendiliğinden gönderilmez. API anahtarı, onayladığın temel adresle birlikte Windows Kimlik Bilgileri Yöneticisi'ne yazılır ve web arayüzüne geri döndürülmez; uygulama dosyalarında veya localStorage'da tutulmaz. Kayıtlı anahtarın bağlı olduğu adres, kayıtlı temel adresle eşleşmezse istek gönderilmez ve anahtarı yeniden girmen istenir. Anahtar ve adres birlikte kaydedilir; adres dosyasına yazma başarısız olursa anahtar önceki değerine geri alınır. Anahtar kaldırılırken Windows'un döndürdüğü hata denetlenir; silme başarısız olursa sağlayıcı kaydı korunur. Sağlayıcı eklemek ve kaldırmak için aynı ekrandaki düğmeler kullanılır. İstekler Rust tarafında, sağlayıcının `/chat/completions` uç noktasına doğrudan gönderilir; yanıt parçalar halinde akıtılır. Durdur düğmesi ve otomatik zaman aşımı hem gönderilmemiş isteği iptal eder hem de başlamış bağlantıyı kapatır; yarım kalan yanıt başarı sayılmaz. API sağlayıcılarında kota göstergesi bulunmaz ve web araması kullanılmaz.
 
 ## Görsel ve video
 
-Görsel ve video ekleri yalnızca ChatGPT (Codex) seçiliyken kullanılabilir. Görsel için PNG veya JPEG dosyası seçebilir ya da Ctrl + V ile yapıştırabilirsin; dosya en fazla 8 MB olabilir. Video için MP4, WebM veya MOV dosyası seçebilirsin; dosya en fazla 100 MB olabilir.
+Görsel ve video ekleri ChatGPT (Codex) seçiliyken veya görsel kabul eden bir API modeli seçiliyken kullanılabilir. Görsel için PNG veya JPEG dosyası seçebilir ya da Ctrl + V ile yapıştırabilirsin; dosya en fazla 8 MB olabilir. Video için MP4, WebM veya MOV dosyası seçebilirsin; dosya en fazla 100 MB olabilir.
 
-Pırıltı videoyu yüklemez. Video cihazında çözülür, süresine eşit aralıklarla en fazla 6 kare çıkarılır ve bu kareler JPEG görsel olarak Codex'e gönderilir. Çok kısa videolarda daha az kare gönderilir. WebView2'nin çözemediği bir video seçilirse ekleme başarısız olur.
+Pırıltı videoyu yüklemez. Video cihazında çözülür, süresine eşit aralıklarla en fazla 6 kare çıkarılır ve bu kareler JPEG görsel olarak Codex'e veya görsel destekli API modeline gönderilir. Çok kısa videolarda daha az kare gönderilir. WebView2'nin çözemediği bir video seçilirse ekleme başarısız olur. Görsel kabul etmeyen bir API modeli seçiliyken ek düğmesi gizlenir.
 
 ### Codex ile daha hızlı yanıt
 

@@ -1,3 +1,4 @@
+pub mod api;
 pub mod quick;
 pub mod quota;
 mod trust;
@@ -94,19 +95,20 @@ pub async fn installed() -> Result<Inventory, String> {
 
 #[derive(Serialize, Default)]
 pub struct Inventory {
-    ready: Vec<&'static str>,
-    blocked: Vec<&'static str>,
+    ready: Vec<String>,
+    blocked: Vec<String>,
 }
 
 fn inventory() -> Inventory {
     let mut result = Inventory::default();
     for name in ["codex", "agy", "claude"] {
         match find(name) {
-            Ok(_) => result.ready.push(name),
-            Err(BLOCKED) => result.blocked.push(name),
+            Ok(_) => result.ready.push(name.into()),
+            Err(BLOCKED) => result.blocked.push(name.into()),
             _ => {}
         }
     }
+    result.ready.extend(api::configured());
     result
 }
 #[derive(Serialize)]
@@ -115,12 +117,21 @@ pub struct Model {
     label: String,
     levels: Vec<String>,
     default_effort: Option<String>,
+    vision: bool,
 }
 fn valid(s: &str) -> bool {
     s.len() <= 140
         && !s.starts_with('-')
         && s.chars()
             .all(|x| x.is_ascii_alphanumeric() || "._:/-".contains(x))
+}
+// Catalog model IDs may contain `~` and `@`; API requests never touch a shell.
+fn valid_model(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 140
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|x| x.is_ascii_alphanumeric() || "._:/-~@".contains(x))
 }
 #[tauri::command]
 pub async fn models(provider: String) -> Vec<Model> {
@@ -150,6 +161,7 @@ pub async fn models(provider: String) -> Vec<Model> {
                                     .filter_map(|entry| entry["effort"].as_str())
                                     .map(str::to_owned)
                                     .collect(),
+                                vision: true,
                             });
                         }
                     }
@@ -177,6 +189,7 @@ pub async fn models(provider: String) -> Vec<Model> {
                                     label: label.trim().into(),
                                     levels: vec![],
                                     default_effort: None,
+                                    vision: false,
                                 })
                             }
                         }
@@ -193,8 +206,11 @@ pub async fn models(provider: String) -> Vec<Model> {
                         .into_iter()
                         .map(str::to_owned)
                         .collect(),
+                    vision: false,
                 })
             }
+        } else {
+            list = api::models(&provider);
         }
         list
     })
@@ -385,10 +401,16 @@ fn metadata(provider: &str, usage: bool) -> Option<Value> {
 
 #[tauri::command]
 pub async fn default_model(provider: String) -> Option<String> {
-    tauri::async_runtime::spawn_blocking(move || read_default(&provider))
-        .await
-        .ok()
-        .flatten()
+    tauri::async_runtime::spawn_blocking(move || {
+        if matches!(provider.as_str(), "codex" | "agy" | "claude") {
+            read_default(&provider)
+        } else {
+            api::default_model(&provider)
+        }
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[test]
@@ -410,7 +432,7 @@ fn explicit_defaults() {
 #[ignore = "requires installed providers"]
 fn local_defaults() {
     for p in inventory().ready {
-        println!("{p}: {:?}", read_default(p));
+        println!("{p}: {:?}", read_default(&p));
     }
 }
 
@@ -503,12 +525,11 @@ const MAX_IMAGE_CHARS: usize = 12_000_000;
 const MAX_TOTAL_IMAGE_CHARS: usize = 24_000_000;
 
 /// Decodes base64 image frames and detects each frame's format.
-fn decode_images(images: &[String], provider: &str) -> Result<Vec<(Vec<u8>, &'static str)>, String> {
+pub(super) fn decode_frames(
+    images: &[String],
+) -> Result<Vec<(Vec<u8>, &'static str)>, String> {
     if images.is_empty() {
         return Ok(vec![]);
-    }
-    if provider != "codex" {
-        return Err("@onlyCodex".into());
     }
     if images.len() > MAX_IMAGES {
         return Err("@imageSize".into());
@@ -535,6 +556,16 @@ fn decode_images(images: &[String], provider: &str) -> Result<Vec<(Vec<u8>, &'st
     Ok(frames)
 }
 
+fn decode_images(images: &[String], provider: &str) -> Result<Vec<(Vec<u8>, &'static str)>, String> {
+    if images.is_empty() {
+        return Ok(vec![]);
+    }
+    if provider != "codex" {
+        return Err("@onlyCodex".into());
+    }
+    decode_frames(images)
+}
+
 fn run(
     req: Request,
     flag: Arc<AtomicBool>,
@@ -542,7 +573,13 @@ fn run(
     prepared: Option<quick::Prepared>,
 ) -> Result<String, String> {
     let p = req.provider.as_str();
-    if !valid(&req.model) || req.prompt.len() > 100_000 {
+    if req.prompt.len() > 100_000 {
+        return Err("@error".into());
+    }
+    if !matches!(p, "codex" | "agy" | "claude") {
+        return api::ask(req, flag, output);
+    }
+    if !valid(&req.model) {
         return Err("@error".into());
     }
     let effort = req.effort.as_deref().filter(|s| !s.is_empty());

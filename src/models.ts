@@ -1,9 +1,12 @@
 import {useEffect, useRef, useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 
-export type Provider='codex'|'agy'|'claude'
-type Row={id:string,label:string,levels?:string[],default_effort?:string|null}
-export type Model={id:string,label:string,levels:string[],defaultEffort?:string,variants:Record<string,string>}
+export type CliProvider='codex'|'agy'|'claude'
+export const cliProviders:CliProvider[]=['codex','agy','claude']
+export type Provider=string
+export const isCli=(p:Provider):p is CliProvider=>(cliProviders as string[]).includes(p)
+type Row={id:string,label:string,levels?:string[],default_effort?:string|null,vision?:boolean}
+export type Model={id:string,label:string,levels:string[],defaultEffort?:string,variants:Record<string,string>,vision:boolean}
 export const levels:Record<string,string>={
   none:'Kapalı',minimal:'En az',low:'Düşük',medium:'Orta',high:'Yüksek',
   xhigh:'Çok yüksek',max:'Maksimum',ultra:'Ultra',persistent:'Sürekli'
@@ -47,12 +50,13 @@ function group(provider:Provider,rows:Row[]){
     const level=match && match[1].toLowerCase()
     if(level && Object.hasOwn(levels,level) && row.id.endsWith('-'+level)){
       const id=row.id.slice(0,-level.length-1)
-      const item:Model=groups.get(id)??{id,label:label.slice(0,match.index),levels:[],variants:{}}
+      const item:Model=groups.get(id)??{id,label:label.slice(0,match.index),levels:[],variants:{},vision:false}
+      item.vision||=row.vision??false
       item.variants[level]=row.id
       item.levels=Object.keys(levels).filter(k=>item.variants[k])
       groups.set(id,item)
     }else{
-      groups.set(row.id,{id:row.id,label,defaultEffort:row.default_effort??undefined,levels:(row.levels??[]).filter(k=>Object.hasOwn(levels,k)),variants:{}})
+      groups.set(row.id,{id:row.id,label,defaultEffort:row.default_effort??undefined,levels:(row.levels??[]).filter(k=>Object.hasOwn(levels,k)),variants:{},vision:row.vision??false})
     }
   }
   return [...groups.values()]
@@ -65,7 +69,7 @@ function cached(p:Provider){
 }
 
 export function useModels(installed:Provider[],provider:Provider,open:boolean){
-  const [lists,setLists]=useState(()=>({codex:cached('codex'),agy:cached('agy'),claude:cached('claude')}))
+  const [lists,setLists]=useState<Record<string,Model[]>>(()=>Object.fromEntries(installed.map(p=>[p,cached(p)])))
   const [defaults,setDefaults]=useState<Partial<Record<Provider,string|null>>>({})
   const [pending,setPending]=useState<Partial<Record<Provider,boolean>>>({})
   const nextRefresh=useRef(new Map<Provider,number>())
@@ -89,5 +93,5 @@ export function useModels(installed:Provider[],provider:Provider,open:boolean){
   }
   useEffect(()=>{installed.forEach(load)},[installed])
   useEffect(()=>{if(open&&installed.includes(provider))load(provider)},[open,provider,installed])
-  return {models:lists[provider],defaults,loading:pending[provider]&&!lists[provider].length}
+  return {models:lists[provider]??[],defaults,loading:!!pending[provider]&&!(lists[provider]?.length)}
 }
